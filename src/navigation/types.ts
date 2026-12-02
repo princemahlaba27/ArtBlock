@@ -1,6 +1,10 @@
 export type DeckParams = {
   title: string;
   prompts: string[];
+  textOverlay?: {
+    text: string;
+    font: 'jakarta' | 'inter' | 'serif' | 'rounded';
+  };
   /** One photo fills the stencil. A spread uses the four polaroid slots. */
   mode?: 'single' | 'spread';
   /** Line-art image for each prompt. Missing slots are null. */

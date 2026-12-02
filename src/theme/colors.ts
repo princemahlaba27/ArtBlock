@@ -1,18 +1,18 @@
 /**
- * Premium consumer palette.
- * Primary #FF3366, background #F8F9FA, cards #FFFFFF.
+ * Premium tactile studio palette.
+ * Primary coral #FF3366, warm paper #FAF9F6, cards #FFFFFF.
  * Headings Plus Jakarta Sans. Body Inter.
  */
 export const colors = {
-  canvas: '#F8F9FA',
+  canvas: '#FAF9F6',
   card: '#FFFFFF',
   white: '#FFFFFF',
-  stroke: '#E6E6EB',
+  stroke: '#EAE6DF',
   brand: '#FF3366',
   accent: '#FF3366',
-  ink: '#1C1C1E',
-  muted: '#8E8E93',
-  hud: 'rgba(28, 28, 30, 0.92)',
+  ink: '#141414',
+  muted: '#6E6A63',
+  hud: 'rgba(20, 20, 20, 0.72)',
   neon: '#00E5FF',
   paywall: '#1C1C1E',
 } as const;

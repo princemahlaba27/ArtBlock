@@ -6,7 +6,27 @@ import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect } from '@react-navigation/native';
 import { usePostHog } from 'posthog-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Image, Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Alert,
+  AppState,
+  Image,
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import Animated, {
+  FadeInUp,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { RevealParams, RootStackParamList } from '../navigation/types';
@@ -211,6 +231,42 @@ function pastedImageText(text: string): 'image' | 'link' | 'empty' {
   return 'empty';
 }
 
+function TactileCard({
+  children,
+  style,
+  onPress,
+  accessibilityLabel,
+}: {
+  children: React.ReactNode;
+  style?: object;
+  onPress: () => void;
+  accessibilityLabel: string;
+}) {
+  const scale = useSharedValue(1);
+  const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  return (
+    <Animated.View entering={FadeInUp.delay(45).duration(320)} style={animatedStyle}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        onPressIn={() => {
+          scale.value = withSpring(0.97, { damping: 15, stiffness: 300 });
+        }}
+        onPressOut={() => {
+          scale.value = withSpring(1, { damping: 15, stiffness: 300 });
+        }}
+        onPress={() => {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+          onPress();
+        }}
+        style={style}
+      >
+        {children}
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 export function InstantStudioScreen({ navigation }: Props) {
   const posthog = usePostHog();
   const insets = useSafeAreaInsets();
@@ -223,6 +279,9 @@ export function InstantStudioScreen({ navigation }: Props) {
   const [recentSketches, setRecentSketches] = useState<SketchRecord[]>([]);
   const [recentReady, setRecentReady] = useState(false);
   const [recentFailed, setRecentFailed] = useState(false);
+  const [letteringOpen, setLetteringOpen] = useState(false);
+  const [letteringText, setLetteringText] = useState('');
+  const [letteringFont, setLetteringFont] = useState<'jakarta' | 'inter' | 'serif' | 'rounded'>('jakarta');
   const imageUriRef = useRef<string | null>(null);
   const handlePasteRef = useRef<(quiet?: boolean) => Promise<void>>(async () => undefined);
   const idea = PROMPTS[promptIndex] ?? PROMPTS[0];
@@ -546,68 +605,59 @@ export function InstantStudioScreen({ navigation }: Props) {
       ) : (
         <>
           <View style={styles.header}>
-            <Text style={styles.brand}>ArtBlock</Text>
+            <Text style={styles.brand}>ArtBlock Studio</Text>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Settings" onPress={() => navigation.navigate('Settings')}>
               <Ionicons name="settings-outline" size={28} color={ink} />
             </TouchableOpacity>
           </View>
 
           <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          <View style={styles.ribbon}>
-            <View style={styles.ribbonCopy}>
-              {idea.category ? (
-                <Text style={styles.ideaText} numberOfLines={2} ellipsizeMode="tail">
-                  <Text style={styles.ideaLabel}>IDEA • </Text>
-                  {ideaRibbonTitle(idea)}
-                </Text>
-              ) : (
-                <>
-                  <Text style={styles.ideaLabel}>IDEA</Text>
-                  <Text style={styles.ideaText} numberOfLines={1} ellipsizeMode="tail">
-                    {idea.title}
-                  </Text>
-                </>
-              )}
-            </View>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Roll" onPress={reroll} style={styles.roll}>
-              <Text style={styles.rollDice}>🎲</Text>
-              <Text style={styles.rollText}>Roll</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View
-            accessibilityLabel={imageUri ? prompt : 'Waiting for reference art...'}
-            style={[
-              styles.canvas,
-              imageUri ? styles.canvasImage : recentSketches.length > 0 ? styles.canvasWithRecent : styles.canvasEmpty,
-            ]}
+          <TactileCard
+            accessibilityLabel="Import Reference"
+            onPress={() => void chooseFromGallery()}
+            style={styles.importCard}
           >
+            <View style={styles.importIcon}>
+              <Ionicons name="images-outline" size={26} color={ink} />
+            </View>
+            <View style={styles.importCopy}>
+              <Text style={styles.importTitle}>Import Reference</Text>
+              <Text style={styles.importMeta}>Photos / Paste from Clipboard</Text>
+            </View>
+            {imageUri ? (
+              <View style={styles.importPreview}>
+                <Image source={{ uri: imageUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+              </View>
+            ) : (
+              <Ionicons name="chevron-forward" size={22} color={muted} />
+            )}
+          </TactileCard>
+
+          {imageUri ? (
+            <View accessibilityLabel={prompt} style={styles.canvas}>
             {imageUri ? (
               <Image accessibilityIgnoresInvertColors source={{ uri: imageUri }} style={styles.art} resizeMode="contain" />
-            ) : (
-              <View style={[styles.empty, recentSketches.length > 0 && styles.emptyWithRecent]}>
-                <Ionicons name="image-outline" size={44} color={muted} />
-                <Text style={styles.emptyText}>Waiting for reference art...</Text>
-              </View>
-            )}
+            ) : null}
             {imageUri ? (
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Remove image" onPress={clearImage} style={styles.clear}>
                 <Ionicons name="close" size={20} color={card} />
               </TouchableOpacity>
             ) : null}
-          </View>
+            </View>
+          ) : null}
 
-          <Text style={styles.hint}>Copy an image from anywhere, then return here to paste.</Text>
-          <View style={styles.pair}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Pinterest" onPress={searchPinterest} style={styles.side}>
-              <Ionicons name="search-outline" size={18} color={ink} />
-              <Text style={styles.sideText}>Pinterest</Text>
-            </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Photos" onPress={() => void chooseFromGallery()} style={styles.side}>
-              <Ionicons name="image-outline" size={18} color={ink} />
-              <Text style={styles.sideText}>Photos</Text>
-            </TouchableOpacity>
-          </View>
+          {!imageUri ? (
+            <View style={styles.secondaryActions}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Paste Image" onPress={() => void handlePaste()} style={styles.pasteButton}>
+                <Ionicons name="clipboard-outline" size={18} color={ink} />
+                <Text style={styles.pasteText}>Paste</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Pinterest" onPress={searchPinterest} style={styles.pasteButton}>
+                <Ionicons name="search-outline" size={18} color={ink} />
+                <Text style={styles.pasteText}>Pinterest</Text>
+              </Pressable>
+            </View>
+          ) : null}
           {imageUri ? (
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Start Camera Trace" onPress={() => void openTrace()} style={styles.primary}>
               <Text style={styles.primaryText}>Start Camera Trace</Text>
@@ -624,6 +674,31 @@ export function InstantStudioScreen({ navigation }: Props) {
               <Text style={styles.primaryText}>Paste Image</Text>
             </TouchableOpacity>
           )}
+
+          <TactileCard
+            accessibilityLabel="Project Lettering"
+            onPress={() => setLetteringOpen(true)}
+            style={styles.letteringCard}
+          >
+            <View style={styles.importIcon}>
+              <Ionicons name="text-outline" size={24} color={ink} />
+            </View>
+            <View style={styles.importCopy}>
+              <Text style={styles.importTitle}>Project Lettering</Text>
+              <Text style={styles.importMeta}>Type, choose a font, trace</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={22} color={muted} />
+          </TactileCard>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Roll an idea"
+            onPress={reroll}
+            style={styles.rollPill}
+          >
+            <Text style={styles.rollPillText}>Stuck? Roll an Idea</Text>
+            <Ionicons name="dice-outline" size={18} color={ink} />
+          </Pressable>
 
           <View style={styles.recent}>
             <View style={styles.recentHeader}>
@@ -656,6 +731,68 @@ export function InstantStudioScreen({ navigation }: Props) {
             ) : null}
           </View>
           </ScrollView>
+          <Modal
+            visible={letteringOpen}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setLetteringOpen(false)}
+          >
+            <View style={styles.letteringBackdrop}>
+              <View style={styles.letteringModal}>
+                <Text style={styles.letteringTitle}>Project Lettering</Text>
+                <TextInput
+                  value={letteringText}
+                  onChangeText={setLetteringText}
+                  placeholder="Short quote or word"
+                  placeholderTextColor={muted}
+                  maxLength={40}
+                  style={styles.letteringInput}
+                  autoFocus
+                />
+                <View style={styles.fontRow}>
+                  {(['jakarta', 'inter', 'serif', 'rounded'] as const).map((font) => (
+                    <Pressable
+                      key={font}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: letteringFont === font }}
+                      onPress={() => {
+                        setLetteringFont(font);
+                        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                      }}
+                      style={[styles.fontPill, letteringFont === font && styles.fontPillOn]}
+                    >
+                      <Text style={[styles.fontPillText, letteringFont === font && styles.fontPillTextOn]}>
+                        {font === 'serif' ? 'Serif' : font === 'rounded' ? 'Round' : font === 'inter' ? 'Inter' : 'Jakarta'}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={!letteringText.trim()}
+                  onPress={() => {
+                    const text = letteringText.trim();
+                    if (!text) return;
+                    const params = {
+                      title: text,
+                      prompts: [text],
+                      mode: 'single' as const,
+                      textOverlay: { text, font: letteringFont },
+                    };
+                    setLetteringOpen(false);
+                    if (tracesCompleted >= 2 && !isPremium) {
+                      navigation.navigate('Paywall', { ...params, intent: 'trace', hard: true });
+                    } else {
+                      navigation.navigate('Trace', params);
+                    }
+                  }}
+                  style={[styles.letteringLaunch, !letteringText.trim() && styles.disabled]}
+                >
+                  <Text style={styles.letteringLaunchText}>Launch in Camera</Text>
+                </Pressable>
+              </View>
+            </View>
+          </Modal>
         </>
       )}
     </View>
@@ -673,6 +810,166 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: 40,
+  },
+  importCard: {
+    minHeight: 112,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#EAE6DF',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  importIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#FAF9F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  importCopy: {
+    flex: 1,
+  },
+  importTitle: {
+    fontFamily: fonts.headingBold,
+    fontSize: 17,
+    color: '#141414',
+  },
+  importMeta: {
+    marginTop: 4,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    color: '#6E6A63',
+  },
+  importPreview: {
+    width: 64,
+    height: 64,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  secondaryActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+  },
+  pasteButton: {
+    flex: 1,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#EAE6DF',
+    backgroundColor: '#FFFFFF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  pasteText: {
+    fontFamily: fonts.headingBold,
+    fontSize: 14,
+    color: '#141414',
+  },
+  letteringCard: {
+    minHeight: 88,
+    marginTop: 12,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#EAE6DF',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  rollPill: {
+    alignSelf: 'center',
+    height: 44,
+    marginTop: 18,
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#EAE6DF',
+    backgroundColor: '#FFFFFF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  rollPillText: {
+    fontFamily: fonts.headingBold,
+    fontSize: 14,
+    color: '#141414',
+  },
+  letteringBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(20,20,20,0.58)',
+    justifyContent: 'flex-end',
+  },
+  letteringModal: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    padding: 20,
+    paddingBottom: 34,
+  },
+  letteringTitle: {
+    fontFamily: fonts.heading,
+    fontSize: 24,
+    color: '#141414',
+  },
+  letteringInput: {
+    height: 56,
+    marginTop: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#EAE6DF',
+    paddingHorizontal: 16,
+    color: '#141414',
+    fontFamily: fonts.headingBold,
+    fontSize: 18,
+  },
+  fontRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+  },
+  fontPill: {
+    flex: 1,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#EAE6DF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fontPillOn: {
+    backgroundColor: '#141414',
+  },
+  fontPillText: {
+    fontFamily: fonts.bodyMedium,
+    fontSize: 12,
+    color: '#6E6A63',
+  },
+  fontPillTextOn: {
+    color: '#FFFFFF',
+  },
+  letteringLaunch: {
+    height: 56,
+    borderRadius: 28,
+    marginTop: 16,
+    backgroundColor: '#FF3366',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  letteringLaunchText: {
+    fontFamily: fonts.headingBold,
+    fontSize: 16,
+    color: '#FFFFFF',
+  },
+  disabled: {
+    opacity: 0.5,
   },
   header: {
     flexDirection: 'row',
