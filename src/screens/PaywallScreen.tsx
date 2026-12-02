@@ -11,7 +11,9 @@ import {
   PACKAGE_ANNUAL,
   PACKAGE_LIFETIME,
   PACKAGE_WEEKLY,
+  PROD_ID_ANNUAL,
   PROD_ID_LIFETIME,
+  PROD_ID_WEEKLY,
 } from '../billing/products';
 import { PRIVACY_URL, TERMS_URL } from '../constants/Legal';
 import { PermissionPrimer } from '../components/PermissionPrimer';
@@ -28,13 +30,20 @@ const TRIAL_REMINDER_SECONDS = 24 * 60 * 60;
 
 function purchaseWasCancelled(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
-  const record = error as { userCancelled?: boolean | null; code?: string | number };
+  const record = error as {
+    userCancelled?: boolean | null;
+    code?: string | number;
+    message?: string;
+  };
   if (record.userCancelled) return true;
+  const code = String(record.code ?? '').toUpperCase();
+  const message = String(record.message ?? '').toUpperCase();
   return (
+    code.includes('CANCEL') ||
+    message.includes('PURCHASE_CANCELLED') ||
+    message.includes('USER CANCELLED') ||
     record.code === '1' ||
-    record.code === 1 ||
-    record.code === 'PURCHASE_CANCELLED' ||
-    record.code === 'PURCHASE_CANCELLED_ERROR'
+    record.code === 1
   );
 }
 
@@ -64,6 +73,7 @@ export function PaywallScreen({ navigation, route }: Props) {
   const [lifetimePackage, setLifetimePackage] = useState<PurchasesPackage | null>(null);
   const [tracesCompleted, setTracesCompleted] = useState(0);
   const [offerModal, setOfferModal] = useState(false);
+  const allowLeave = useRef(false);
 
   useEffect(() => {
     if (paywallViewed.current || !posthog) return;
@@ -92,8 +102,8 @@ export function PaywallScreen({ navigation, route }: Props) {
         packages.find(
           (item) => item.identifier === identifier || item.product.identifier === productId,
         ) ?? null;
-      setAnnualPackage(findPackage(PACKAGE_ANNUAL, ''));
-      setWeeklyPackage(findPackage(PACKAGE_WEEKLY, ''));
+      setAnnualPackage(findPackage(PACKAGE_ANNUAL, PROD_ID_ANNUAL));
+      setWeeklyPackage(findPackage(PACKAGE_WEEKLY, PROD_ID_WEEKLY));
       setLifetimePackage(findPackage(PACKAGE_LIFETIME, PROD_ID_LIFETIME));
     })().catch(() => undefined);
     return () => {
@@ -103,6 +113,7 @@ export function PaywallScreen({ navigation, route }: Props) {
 
   useEffect(() => {
     const unsubscribe = navigation.addListener('beforeRemove', (event) => {
+      if (allowLeave.current) return;
       if (route.params.hard) {
         event.preventDefault();
         return;
@@ -257,6 +268,7 @@ export function PaywallScreen({ navigation, route }: Props) {
   const abandonOffer = () => {
     setOfferModal(false);
     if (tracesCompleted < 2) {
+      allowLeave.current = true;
       navigation.goBack();
     }
   };

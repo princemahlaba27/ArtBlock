@@ -403,12 +403,12 @@ export function InstantStudioScreen({ navigation }: Props) {
     imageUri: imageUri ?? '',
   });
 
-  const openPaywall = () => {
+  const openPaywall = (completed = tracesCompleted) => {
     if (!imageUri) return;
     navigation.navigate('Paywall', {
       ...traceParams(),
       intent: 'trace',
-      hard: tracesCompleted >= 2,
+      hard: completed >= 2,
     });
   };
 
@@ -456,8 +456,12 @@ export function InstantStudioScreen({ navigation }: Props) {
       return;
     }
     if (Platform.OS === 'web') {
-      if (tracesCompleted >= 2) openPaywall();
-      else openCameraGate();
+      void (async () => {
+        const completed = await getTracesCompleted();
+        setTracesCompleted(completed);
+        if (completed >= 2) openPaywall(completed);
+        else openCameraGate();
+      })();
       return;
     }
     void (async () => {
@@ -487,7 +491,7 @@ export function InstantStudioScreen({ navigation }: Props) {
         return;
       }
       if (completed >= 2) {
-        openPaywall();
+        openPaywall(completed);
         return;
       }
       openCameraGate();
