@@ -27,7 +27,7 @@ import type { RootStackParamList } from '../navigation/types';
 import { toLineArt } from '../runtime/lineArt';
 import { isPreviewDevice } from '../runtime/previewDevice';
 import { listSketches } from '../storage/sketchbook';
-import { markFreeTraceUsed } from '../storage/preferences';
+import { markFreeTraceUsed, markTraceCompleted } from '../storage/preferences';
 import { buttonShadow, colors, fonts, layout, shadow } from '../theme/colors';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Trace'>;
@@ -218,6 +218,7 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
     const seconds = Math.max(0, Math.round((Date.now() - startedAt.current) / 1000));
     const openReveal = (photoUri: string) => {
+      void markTraceCompleted();
       navigation.reset({
         index: 1,
         routes: [

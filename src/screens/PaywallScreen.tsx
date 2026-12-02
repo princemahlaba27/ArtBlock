@@ -3,16 +3,22 @@ import { useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { usePostHog } from 'posthog-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import type { PurchasesPackage } from 'react-native-purchases';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { PROD_ID_ANNUAL, PROD_ID_WEEKLY } from '../billing/products';
+import {
+  PACKAGE_ANNUAL,
+  PACKAGE_LIFETIME,
+  PACKAGE_WEEKLY,
+  PROD_ID_LIFETIME,
+} from '../billing/products';
 import { PRIVACY_URL, TERMS_URL } from '../constants/Legal';
 import { PermissionPrimer } from '../components/PermissionPrimer';
 import type { RootStackParamList } from '../navigation/types';
 import { askNotificationPermission, scheduleReminder } from '../permissions/reminders';
 import { isPreviewDevice } from '../runtime/previewDevice';
-import { grantPremium, markPaywallPassed } from '../storage/preferences';
+import { getTracesCompleted, grantPremium, markPaywallPassed } from '../storage/preferences';
 import { colors, fonts, layout, shadow } from '../theme/colors';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Paywall'>;
@@ -24,7 +30,12 @@ function purchaseWasCancelled(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const record = error as { userCancelled?: boolean | null; code?: string | number };
   if (record.userCancelled) return true;
-  return record.code === '1' || record.code === 1;
+  return (
+    record.code === '1' ||
+    record.code === 1 ||
+    record.code === 'PURCHASE_CANCELLED' ||
+    record.code === 'PURCHASE_CANCELLED_ERROR'
+  );
 }
 
 function purchaseErrorMessage(error: unknown): string {
@@ -48,6 +59,11 @@ export function PaywallScreen({ navigation, route }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [purchasing, setPurchasing] = useState(false);
   const [, setPremium] = useState(false);
+  const [annualPackage, setAnnualPackage] = useState<PurchasesPackage | null>(null);
+  const [weeklyPackage, setWeeklyPackage] = useState<PurchasesPackage | null>(null);
+  const [lifetimePackage, setLifetimePackage] = useState<PurchasesPackage | null>(null);
+  const [tracesCompleted, setTracesCompleted] = useState(0);
+  const [offerModal, setOfferModal] = useState(false);
 
   useEffect(() => {
     if (paywallViewed.current || !posthog) return;
@@ -58,6 +74,46 @@ export function PaywallScreen({ navigation, route }: Props) {
       // A placeholder key must not take the screen down.
     }
   }, [posthog]);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const [count, purchasesModule] = await Promise.all([
+        getTracesCompleted(),
+        import('react-native-purchases'),
+      ]);
+      if (!active) return;
+      setTracesCompleted(count);
+      if (isPreviewDevice()) return;
+      if (!purchasesModule.default.isConfigured()) return;
+      const offerings = await purchasesModule.default.getOfferings();
+      const packages = offerings.current?.availablePackages ?? [];
+      const findPackage = (identifier: string, productId: string) =>
+        packages.find(
+          (item) => item.identifier === identifier || item.product.identifier === productId,
+        ) ?? null;
+      setAnnualPackage(findPackage(PACKAGE_ANNUAL, ''));
+      setWeeklyPackage(findPackage(PACKAGE_WEEKLY, ''));
+      setLifetimePackage(findPackage(PACKAGE_LIFETIME, PROD_ID_LIFETIME));
+    })().catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('beforeRemove', (event) => {
+      if (route.params.hard) {
+        event.preventDefault();
+        return;
+      }
+      if (!offerModal) {
+        event.preventDefault();
+        setOfferModal(true);
+      }
+    });
+    return unsubscribe;
+  }, [navigation, offerModal, route.params.hard]);
 
   const continueAfterPay = () => {
     if (route.params.mode === 'single' && !route.params.imageUri) {
@@ -116,16 +172,12 @@ export function PaywallScreen({ navigation, route }: Props) {
         return;
       }
 
-      const productId = plan === 'weekly' ? PROD_ID_WEEKLY : PROD_ID_ANNUAL;
-      const purchases = await import('react-native-purchases');
-      const Purchases = purchases.default;
-      const offerings = await Purchases.getOfferings();
-      const selected = offerings.current?.availablePackages.find(
-        (item) => item.product.identifier === productId,
-      );
+      const selected = plan === 'weekly' ? weeklyPackage : annualPackage;
       if (!selected) {
         throw new Error('No store product');
       }
+      const purchases = await import('react-native-purchases');
+      const Purchases = purchases.default;
       const result = await Purchases.purchasePackage(selected);
       if (!result.customerInfo.entitlements.active.pro) {
         Alert.alert('Purchase Error', 'ArtBlock Pro is not active on this purchase.');
@@ -138,12 +190,74 @@ export function PaywallScreen({ navigation, route }: Props) {
       } catch {
         // A placeholder key must not take the screen down.
       }
-      navigation.goBack();
+      await enterTrace();
     } catch (error) {
       if (purchaseWasCancelled(error)) return;
       Alert.alert('Purchase Error', purchaseErrorMessage(error));
     } finally {
       setPurchasing(false);
+    }
+  };
+
+  const purchaseLifetime = async () => {
+    if (purchasing) return;
+    setPurchasing(true);
+    setNotice(null);
+    try {
+      if (isPreviewDevice()) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await grantPremium();
+        setPremium(true);
+        setOfferModal(false);
+        await enterTrace();
+        return;
+      }
+      if (!lifetimePackage) throw new Error('No lifetime store product');
+      const purchases = await import('react-native-purchases');
+      await purchases.default.purchasePackage(lifetimePackage);
+      await grantPremium();
+      setPremium(true);
+      setOfferModal(false);
+      try {
+        posthog.capture('lifetime_purchased', { package_id: lifetimePackage.identifier });
+      } catch {
+        // A placeholder key must not take the screen down.
+      }
+      await enterTrace();
+    } catch (error) {
+      if (purchaseWasCancelled(error)) return;
+      Alert.alert('Purchase Error', purchaseErrorMessage(error));
+    } finally {
+      setPurchasing(false);
+    }
+  };
+
+  const restorePurchases = async () => {
+    if (purchasing) return;
+    setPurchasing(true);
+    setNotice(null);
+    try {
+      const purchases = await import('react-native-purchases');
+      const info = await purchases.default.restorePurchases();
+      if (!info.entitlements.active.pro) {
+        setNotice('No active purchases were found.');
+        return;
+      }
+      await grantPremium();
+      setPremium(true);
+      await enterTrace();
+    } catch (error) {
+      if (purchaseWasCancelled(error)) return;
+      setNotice(purchaseErrorMessage(error));
+    } finally {
+      setPurchasing(false);
+    }
+  };
+
+  const abandonOffer = () => {
+    setOfferModal(false);
+    if (tracesCompleted < 2) {
+      navigation.goBack();
     }
   };
 
@@ -173,14 +287,22 @@ export function PaywallScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 12 }]}
       >
-      <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.close}>
-        <Text style={styles.closeText}>Close</Text>
-      </Pressable>
+      {!route.params.hard ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+            setOfferModal(true);
+          }}
+          style={styles.close}
+        >
+          <Text style={styles.closeText}>Close</Text>
+        </Pressable>
+      ) : null}
       <Text style={styles.kicker}>Premium</Text>
       <Text style={styles.title}>Keep every idea you spin</Text>
       <Text style={styles.support}>
-        Your first trace is free. Unlock the mixer, photo import, and the camera whenever you want
-        to draw again.
+        Complete 2 traces for free. Unlock the mixer, photo import, and unlimited camera tracing.
       </Text>
 
       <Pressable
@@ -193,8 +315,8 @@ export function PaywallScreen({ navigation, route }: Props) {
           <Text style={styles.badgeText}>Most Popular</Text>
         </View>
         <Text style={styles.cardTitle}>Annual</Text>
-        <Text style={styles.price}>$29.99 / year</Text>
-        <Text style={styles.cardMeta}>3-day free trial, then $29.99 / year</Text>
+        <Text style={styles.price}>{annualPackage?.product.priceString ?? 'Loading price…'}</Text>
+        <Text style={styles.cardMeta}>3-day free trial, then billed annually</Text>
       </Pressable>
 
       <Pressable
@@ -204,7 +326,7 @@ export function PaywallScreen({ navigation, route }: Props) {
         style={[styles.card, plan === 'weekly' && styles.cardOn]}
       >
         <Text style={styles.cardTitle}>Weekly</Text>
-        <Text style={styles.price}>$4.99 / week</Text>
+        <Text style={styles.price}>{weeklyPackage?.product.priceString ?? 'Loading price…'}</Text>
         <Text style={styles.cardMeta}>Billed immediately. No free trial.</Text>
       </Pressable>
 
@@ -232,7 +354,10 @@ export function PaywallScreen({ navigation, route }: Props) {
       <Pressable
         accessibilityRole="button"
         disabled={purchasing}
-        onPress={() => void purchasePlan()}
+        onPress={() => {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+          void purchasePlan();
+        }}
         style={({ pressed }) => [styles.primary, purchasing && styles.disabled, pressed && !purchasing && styles.pressed]}
       >
         <Text style={styles.primaryText}>
@@ -244,6 +369,13 @@ export function PaywallScreen({ navigation, route }: Props) {
         </Text>
       </Pressable>
       <View style={styles.legalRow}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Restore Purchases"
+          onPress={() => void restorePurchases()}
+        >
+          <Text style={styles.legalText}>Restore Purchases</Text>
+        </TouchableOpacity>
         <TouchableOpacity accessibilityRole="link" accessibilityLabel="Terms of Use" onPress={() => void Linking.openURL(TERMS_URL)}>
           <Text style={styles.legalText}>Terms of Use</Text>
         </TouchableOpacity>
@@ -273,6 +405,52 @@ export function PaywallScreen({ navigation, route }: Props) {
         onDismiss={() => setCameraPrimer(false)}
       />
       </ScrollView>
+      <Modal
+        visible={offerModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!route.params.hard) return;
+          setOfferModal(false);
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Hate subscriptions?</Text>
+            <Text style={styles.modalSupport}>
+              Pay once and own ArtBlock forever. Unlimited AR tracing, no recurring fees.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={purchasing}
+              onPress={() => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                void purchaseLifetime();
+              }}
+              style={({ pressed }) => [
+                styles.modalPrimary,
+                purchasing && styles.disabled,
+                pressed && !purchasing && styles.pressed,
+              ]}
+            >
+              <Text style={styles.modalPrimaryText}>
+                {purchasing
+                  ? 'Working…'
+                  : lifetimePackage
+                    ? `Purchase forever · ${lifetimePackage.product.priceString}`
+                    : 'Loading lifetime price…'}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={abandonOffer}
+              style={styles.modalSecondary}
+            >
+              <Text style={styles.modalSecondaryText}>No thanks</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -438,5 +616,56 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: 0.5,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(20, 20, 20, 0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 24,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#EAE6DF',
+    padding: 24,
+  },
+  modalTitle: {
+    fontFamily: fonts.heading,
+    fontSize: 28,
+    lineHeight: 34,
+    color: '#141414',
+  },
+  modalSupport: {
+    marginTop: 8,
+    fontFamily: fonts.body,
+    fontSize: 15,
+    lineHeight: 22,
+    color: '#6E6A63',
+  },
+  modalPrimary: {
+    height: layout.pillHeight,
+    borderRadius: layout.pillRadius,
+    backgroundColor: colors.brand,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 20,
+  },
+  modalPrimaryText: {
+    color: '#FFFFFF',
+    fontFamily: fonts.headingBold,
+    fontSize: 16,
+  },
+  modalSecondary: {
+    alignItems: 'center',
+    paddingVertical: 14,
+  },
+  modalSecondaryText: {
+    fontFamily: fonts.bodyMedium,
+    fontSize: 14,
+    color: '#6E6A63',
   },
 });

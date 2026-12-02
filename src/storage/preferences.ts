@@ -10,6 +10,7 @@ export type AppFlags = {
   attAsked: boolean;
   paywallPassed: boolean;
   premium: boolean;
+  tracesCompleted: number;
 };
 
 export type DrawLaterIdea = {
@@ -28,6 +29,7 @@ const emptyFlags = (): AppFlags => ({
   attAsked: false,
   paywallPassed: false,
   premium: false,
+  tracesCompleted: 0,
 });
 
 function readFlags(value: unknown): AppFlags {
@@ -40,6 +42,7 @@ function readFlags(value: unknown): AppFlags {
   if (typeof raw.paywallPassed === 'boolean') flags.paywallPassed = raw.paywallPassed;
   if (typeof raw.premium === 'boolean') flags.premium = raw.premium;
   else flags.premium = flags.paywallPassed;
+  if (typeof raw.tracesCompleted === 'number') flags.tracesCompleted = Math.max(0, Math.floor(raw.tracesCompleted));
   return flags;
 }
 
@@ -137,6 +140,19 @@ export async function markFirstTraceComplete(): Promise<void> {
   await AsyncStorage.setItem(FIRST_TRACE_KEY, 'true');
 }
 
+export async function getTracesCompleted(): Promise<number> {
+  const flags = await loadFlags();
+  return flags.tracesCompleted;
+}
+
+/** Call once a full AR trace has been captured and opened in Reveal. */
+export async function markTraceCompleted(): Promise<number> {
+  const flags = await loadFlags();
+  flags.tracesCompleted += 1;
+  await storeFlags(flags);
+  return flags.tracesCompleted;
+}
+
 /** Store review runs once, after the first finished trace. Later saves do not ask again. */
 export async function requestReviewAfterFirstTrace(): Promise<void> {
   if (await hasCompletedFirstTrace()) return;
@@ -152,7 +168,7 @@ export async function requestReviewAfterFirstTrace(): Promise<void> {
 /** Another deck opens the paywall once the free trace is spent. */
 export async function mustShowPaywall(): Promise<boolean> {
   if (await isPremium()) return false;
-  return hasUsedFreeTrace();
+  return (await getTracesCompleted()) >= 2;
 }
 
 /** Remember which visit the first saved drawing happened on. */

@@ -13,6 +13,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import type { RootStackParamList } from '../navigation/types';
 import { toLineArt } from '../runtime/lineArt';
+import { persistImportedImage } from '../storage/sketchbook';
 import { fonts } from '../theme/colors';
 
 const hero = '#FF2D55';
@@ -252,7 +253,9 @@ export function CanvasBuilderScreen({ navigation, route }: Props) {
         if (Platform.OS === 'web') setNotice(ROLL_MESSAGE);
         return;
       }
-      const art = await toLineArt(result.assets[0].uri);
+      const permanentUri =
+        Platform.OS === 'web' ? result.assets[0].uri : await persistImportedImage(result.assets[0].uri);
+      const art = await toLineArt(permanentUri);
       setSlots((current) => {
         const next = [...current];
         next[index] = art;

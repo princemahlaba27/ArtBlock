@@ -74,10 +74,59 @@ export async function listSketches(): Promise<SketchRecord[]> {
   if (!Array.isArray(parsed)) {
     throw new Error('Sketch list could not be read.');
   }
-  return parsed.flatMap((item) => {
+  const normalized = parsed.flatMap((item) => {
     const record = normalizeSketch(item);
     return record ? [record] : [];
   });
+  const migrated: SketchRecord[] = [];
+  for (const record of normalized) {
+    let photoUri = record.photoUri;
+    if (isUriInsideSketches(photoUri)) {
+      if (!(await isStoredFileAvailable(photoUri))) continue;
+    } else {
+      try {
+        photoUri = await persistImage(
+          photoUri,
+          `${record.id}-photo.${extensionFor(photoUri)}`,
+        );
+      } catch {
+        continue;
+      }
+    }
+
+    let referenceUri = record.referenceUri;
+    if (referenceUri) {
+      if (isUriInsideSketches(referenceUri)) {
+        if (!(await isStoredFileAvailable(referenceUri))) referenceUri = undefined;
+      } else {
+        try {
+          referenceUri = await persistImage(
+            referenceUri,
+            `${record.id}-reference.${extensionFor(referenceUri)}`,
+          );
+        } catch {
+          referenceUri = undefined;
+        }
+      }
+    }
+
+    migrated.push({
+      ...record,
+      photoUri,
+      ...(referenceUri ? { referenceUri } : {}),
+    });
+  }
+
+  if (
+    migrated.length !== normalized.length ||
+    migrated.some((record, index) => {
+      const original = normalized[index];
+      return record.photoUri !== original.photoUri || record.referenceUri !== original.referenceUri;
+    })
+  ) {
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+  }
+  return migrated;
 }
 
 function extensionFor(uri: string): string {
@@ -252,6 +301,22 @@ async function persistImage(sourceUri: string, filename: string): Promise<string
 
   await new File(sourceUri).copy(destination);
   return assertDocumentUri(destination.uri);
+}
+
+async function isStoredFileAvailable(uri: string): Promise<boolean> {
+  if (/^data:/i.test(uri) || /^https?:/i.test(uri)) return true;
+  try {
+    const info = await FileSystem.getInfoAsync(uri);
+    return info.exists;
+  } catch {
+    return false;
+  }
+}
+
+/** Copies a newly imported reference image into documentDirectory/sketches. */
+export async function persistImportedImage(sourceUri: string): Promise<string> {
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return persistImage(sourceUri, `${id}-reference.${extensionFor(sourceUri)}`);
 }
 
 export async function saveSketch(input: {

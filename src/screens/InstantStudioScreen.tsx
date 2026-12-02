@@ -11,8 +11,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { RevealParams, RootStackParamList } from '../navigation/types';
 import { isPreviewDevice } from '../runtime/previewDevice';
-import { grantPremium, hasUsedFreeTrace, isPremium as readLocalPremium } from '../storage/preferences';
-import { formatDuration, listSketches, type SketchRecord } from '../storage/sketchbook';
+import { getTracesCompleted, grantPremium, isPremium as readLocalPremium } from '../storage/preferences';
+import { formatDuration, listSketches, persistImportedImage, type SketchRecord } from '../storage/sketchbook';
 import { colors, fonts, layout } from '../theme/colors';
 
 const paper = '#F8F9FD';
@@ -219,7 +219,7 @@ export function InstantStudioScreen({ navigation }: Props) {
   const [pasting, setPasting] = useState(false);
   const [cameraSlip, setCameraSlip] = useState(false);
   const [isPremium, setIsPremium] = useState(false);
-  const [freeTraceUsed, setFreeTraceUsed] = useState(false);
+  const [tracesCompleted, setTracesCompleted] = useState(0);
   const [recentSketches, setRecentSketches] = useState<SketchRecord[]>([]);
   const [recentReady, setRecentReady] = useState(false);
   const [recentFailed, setRecentFailed] = useState(false);
@@ -293,8 +293,9 @@ export function InstantStudioScreen({ navigation }: Props) {
         if (!quiet) alertNoImage();
         return;
       }
-      imageUriRef.current = uri;
-      setImageUri(uri);
+      const permanentUri = Platform.OS === 'web' ? uri : await persistImportedImage(uri);
+      imageUriRef.current = permanentUri;
+      setImageUri(permanentUri);
     } catch {
       if (!quiet) alertNoImage();
     } finally {
@@ -316,8 +317,9 @@ export function InstantStudioScreen({ navigation }: Props) {
       });
       if (result.canceled || !result.assets?.[0]?.uri) return;
       const uri = result.assets[0].uri;
-      imageUriRef.current = uri;
-      setImageUri(uri);
+      const permanentUri = Platform.OS === 'web' ? uri : await persistImportedImage(uri);
+      imageUriRef.current = permanentUri;
+      setImageUri(permanentUri);
     } catch {
       // A closed picker or a missing native module leaves the frame as it is.
     }
@@ -350,11 +352,11 @@ export function InstantStudioScreen({ navigation }: Props) {
     void (async () => {
       let premium = false;
       try {
-        const [stored, used] = await Promise.all([readLocalPremium(), hasUsedFreeTrace()]);
+        const [stored, used] = await Promise.all([readLocalPremium(), getTracesCompleted()]);
         premium = stored;
         if (!cancelled) {
           setIsPremium(stored);
-          setFreeTraceUsed(used);
+          setTracesCompleted(used);
         }
       } catch {
         // The button stays on the in-memory defaults if storage cannot be read.
@@ -403,7 +405,11 @@ export function InstantStudioScreen({ navigation }: Props) {
 
   const openPaywall = () => {
     if (!imageUri) return;
-    navigation.navigate('Paywall', { ...traceParams(), intent: 'trace' });
+    navigation.navigate('Paywall', {
+      ...traceParams(),
+      intent: 'trace',
+      hard: tracesCompleted >= 2,
+    });
   };
 
   const continueToTrace = () => {
@@ -450,12 +456,13 @@ export function InstantStudioScreen({ navigation }: Props) {
       return;
     }
     if (Platform.OS === 'web') {
-      if (freeTraceUsed) openPaywall();
+      if (tracesCompleted >= 2) openPaywall();
       else openCameraGate();
       return;
     }
     void (async () => {
       let premium = false;
+      let completed = tracesCompleted;
       try {
         const purchases = await import('react-native-purchases');
         const configured = await purchases.default.isConfigured();
@@ -469,11 +476,17 @@ export function InstantStudioScreen({ navigation }: Props) {
       } catch {
         premium = isPremium;
       }
+      try {
+        completed = await getTracesCompleted();
+        setTracesCompleted(completed);
+      } catch {
+        // Keep the in-memory count if storage cannot be read.
+      }
       if (premium) {
         openCameraGate();
         return;
       }
-      if (freeTraceUsed) {
+      if (completed >= 2) {
         openPaywall();
         return;
       }
