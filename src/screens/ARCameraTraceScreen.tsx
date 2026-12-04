@@ -17,12 +17,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, SvgXml } from 'react-native-svg';
 import Slider from '@react-native-community/slider';
@@ -93,9 +88,6 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
   const [badgeLine, setBadgeLine] = useState('Day 1 Complete • Novice Badge Earned');
   const [exitAsk, setExitAsk] = useState(false);
   const [focusLocked] = useState(true);
-  const [zoom, setZoom] = useState<0.5 | 1 | 2>(1);
-  const [showGrid, setShowGrid] = useState(false);
-  const [modeWidth, setModeWidth] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -144,21 +136,6 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
 
   const svg = useMemo(() => {
     const ink = lineMode === 'neon' ? '#00E5FF' : '#111118';
-    if (route.params.textOverlay) {
-      const text = route.params.textOverlay.text
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
-      const family =
-        route.params.textOverlay.font === 'serif'
-          ? 'Georgia, serif'
-          : route.params.textOverlay.font === 'rounded'
-            ? 'Arial Rounded MT Bold, sans-serif'
-            : route.params.textOverlay.font === 'inter'
-              ? 'Inter, sans-serif'
-              : 'Plus Jakarta Sans, sans-serif';
-      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 420"><text x="160" y="210" fill="${ink}" font-family="${family}" font-size="34" font-weight="700" text-anchor="middle">${text}</text></svg>`;
-    }
     const lines = (route.params.prompts ?? []).map((prompt, index) => {
       const safe = prompt.replace(/&/g, '&amp;').replace(/</g, '&lt;');
       return `<text x="28" y="${78 + index * 78}" font-size="26" fill="${ink}">${safe}</text>`;
@@ -174,17 +151,10 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
   const translateY = useSharedValue(0);
   const savedX = useSharedValue(0);
   const savedY = useSharedValue(0);
-  const lockShake = useSharedValue(0);
-  const lockBounce = useSharedValue(1);
-  const modeSlide = useSharedValue(0);
-  const zoomSlide = useSharedValue(0);
 
   const pinch = Gesture.Pinch()
+    .enabled(!isLocked)
     .onUpdate((event) => {
-      if (isLocked) {
-        lockShake.value = withSequence(withTiming(-4, { duration: 90 }), withTiming(4, { duration: 90 }), withTiming(0, { duration: 90 }));
-        return;
-      }
       const next = savedScale.value * event.scale;
       scale.value = Math.min(3.2, Math.max(0.45, next));
     })
@@ -193,11 +163,8 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
     });
 
   const rotate = Gesture.Rotation()
+    .enabled(!isLocked)
     .onUpdate((event) => {
-      if (isLocked) {
-        lockShake.value = withSequence(withTiming(-4, { duration: 90 }), withTiming(4, { duration: 90 }), withTiming(0, { duration: 90 }));
-        return;
-      }
       rotation.value = savedRotation.value + event.rotation;
     })
     .onEnd(() => {
@@ -205,11 +172,8 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
     });
 
   const drag = Gesture.Pan()
+    .enabled(!isLocked)
     .onUpdate((event) => {
-      if (isLocked) {
-        lockShake.value = withSequence(withTiming(-4, { duration: 90 }), withTiming(4, { duration: 90 }), withTiming(0, { duration: 90 }));
-        return;
-      }
       translateX.value = Math.min(180, Math.max(-180, savedX.value + event.translationX));
       translateY.value = Math.min(220, Math.max(-220, savedY.value + event.translationY));
     })
@@ -227,15 +191,6 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
       { rotate: `${rotation.value}rad` },
       { scale: scale.value },
     ],
-  }));
-  const lockIconStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: lockShake.value }, { scale: lockBounce.value }],
-  }));
-  const modeHighlightStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: modeSlide.value }],
-  }));
-  const zoomHighlightStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: zoomSlide.value }],
   }));
 
   const finish = async () => {
@@ -397,17 +352,6 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
         <View style={styles.cameraFallback} />
       )}
 
-      {showGrid ? (
-        <View pointerEvents="none" style={styles.gridOverlay}>
-          {[1, 2].map((line) => (
-            <View key={`v-${line}`} style={[styles.gridVertical, { left: `${line * 33.333}%` }]} />
-          ))}
-          {[1, 2].map((line) => (
-            <View key={`h-${line}`} style={[styles.gridHorizontal, { top: `${line * 33.333}%` }]} />
-          ))}
-        </View>
-      ) : null}
-
       {showStencil ? (
         <GestureDetector gesture={gesture}>
           <View
@@ -485,14 +429,11 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
               accessibilityLabel={isLocked ? 'Unlock the lines' : 'Lock the lines'}
               onPress={() => {
                 void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-                lockBounce.value = withSequence(withTiming(1.12, { duration: 120 }), withTiming(1, { duration: 180 }));
                 setIsLocked((value) => !value);
               }}
               style={[styles.circle, isLocked && styles.circleLocked]}
             >
-              <Animated.View style={lockIconStyle}>
-                <LockIcon color={isLocked ? colors.accent : colors.white} closed={isLocked} />
-              </Animated.View>
+              <LockIcon color={isLocked ? colors.accent : colors.white} closed={isLocked} />
             </Pressable>
           </View>
         </View>
@@ -507,14 +448,7 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
                 ? 'Lines are locked. Draw on your paper.'
                 : 'Pinch, turn, or drag the lines. Then lock them.'}
             </Text>
-            <View
-              style={styles.modes}
-              onLayout={(event) => {
-                const width = (event.nativeEvent.layout.width - 16) / 3;
-                setModeWidth(width);
-              }}
-            >
-              <Animated.View pointerEvents="none" style={[styles.modeHighlight, modeHighlightStyle]} />
+            <View style={styles.modes}>
               {TRACE_MODES.map((mode) => {
                 const selected = lineMode === mode.id;
                 return (
@@ -526,8 +460,6 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
                     onPress={() => {
                       void Haptics.selectionAsync().catch(() => undefined);
                       setLineMode(mode.id);
-                      const index = TRACE_MODES.findIndex((item) => item.id === mode.id);
-                      modeSlide.value = withTiming(index * (modeWidth || 96), { duration: 220 });
                     }}
                     style={[styles.mode, selected && styles.modeOn]}
                   >
@@ -535,42 +467,6 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
                   </Pressable>
                 );
               })}
-            </View>
-            <View style={styles.zoomGridRow}>
-              <View style={styles.zoomPills} onLayout={(event) => {
-                const width = (event.nativeEvent.layout.width - 8) / 3;
-                setModeWidth(Math.max(width, modeWidth));
-              }}>
-                {([0.5, 1, 2] as const).map((value, index) => (
-                  <Pressable
-                    key={value}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: zoom === value }}
-                    onPress={() => {
-                      setZoom(value);
-                      const nextScale = value / 1;
-                      scale.value = withTiming(Math.min(3.2, Math.max(0.45, nextScale)), { duration: 220 });
-                      savedScale.value = scale.value;
-                      zoomSlide.value = withTiming(index * 44, { duration: 220 });
-                    }}
-                    style={[styles.zoomPill, zoom === value && styles.zoomPillOn]}
-                  >
-                    <Text style={[styles.zoomText, zoom === value && styles.zoomTextOn]}>{value}x</Text>
-                  </Pressable>
-                ))}
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: showGrid }}
-                onPress={() => {
-                  setShowGrid((value) => !value);
-                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-                }}
-                style={[styles.gridButton, showGrid && styles.gridButtonOn]}
-              >
-                <Ionicons name="grid-outline" size={20} color={showGrid ? colors.ink : colors.white} />
-                <Text style={[styles.gridText, showGrid && styles.gridTextOn]}>Grid</Text>
-              </Pressable>
             </View>
             <View style={styles.sliderRow}>
               <Text style={styles.sliderLabel}>Lines</Text>
@@ -669,23 +565,6 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     backgroundColor: '#000000',
   },
-  gridOverlay: {
-    ...StyleSheet.absoluteFill,
-  },
-  gridVertical: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255,255,255,0.48)',
-  },
-  gridHorizontal: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255,255,255,0.48)',
-  },
   simulatorFeed: {
     ...StyleSheet.absoluteFill,
     backgroundColor: '#3A3A3F',
@@ -763,67 +642,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
     marginBottom: 12,
-    position: 'relative',
-  },
-  modeHighlight: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: '31%',
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-  },
-  zoomGridRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 12,
-  },
-  zoomPills: {
-    flex: 1,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    flexDirection: 'row',
-  },
-  zoomPill: {
-    flex: 1,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  zoomPillOn: {
-    backgroundColor: 'rgba(255,255,255,0.92)',
-  },
-  zoomText: {
-    color: colors.white,
-    fontFamily: fonts.headingBold,
-    fontSize: 12,
-  },
-  zoomTextOn: {
-    color: colors.ink,
-  },
-  gridButton: {
-    height: 38,
-    borderRadius: 19,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-  },
-  gridButtonOn: {
-    backgroundColor: colors.white,
-  },
-  gridText: {
-    color: colors.white,
-    fontFamily: fonts.bodyMedium,
-    fontSize: 12,
-  },
-  gridTextOn: {
-    color: colors.ink,
   },
   mode: {
     flex: 1,

@@ -4,7 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import * as Sharing from 'expo-sharing';
 import { usePostHog } from 'posthog-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -18,14 +18,13 @@ import {
   View,
 } from 'react-native';
 import type { View as ViewType } from 'react-native';
-import Animated, { FadeInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SvgXml } from 'react-native-svg';
 
 import { PermissionPrimer } from '../components/PermissionPrimer';
 import type { RootStackParamList } from '../navigation/types';
 import { isPremium, requestReviewAfterFirstTrace, saveFeedback } from '../storage/preferences';
-import { deleteSketch, formatDuration, listSketches, saveSketch, sevenDayStreak } from '../storage/sketchbook';
+import { deleteSketch, formatDuration, saveSketch } from '../storage/sketchbook';
 import { buttonShadow, colors, fonts, layout, shadow } from '../theme/colors';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Reveal'>;
@@ -93,39 +92,11 @@ export function SketchRevealScreen({ navigation, route }: Props) {
   const [includeBadge, setIncludeBadge] = useState(true);
   const [deleteAsk, setDeleteAsk] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [displaySeconds, setDisplaySeconds] = useState(0);
-  const [displayStreak, setDisplayStreak] = useState(0);
-  const [streakTarget, setStreakTarget] = useState(0);
 
   const drawingDurationText = formatDuration(seconds);
   const timeLine =
     seconds <= 0 ? 'You drew for less than a second.' : `You drew for ${drawingDurationText}.`;
   const showWatermark = isPro ? includeBadge : true;
-
-  useEffect(() => {
-    let active = true;
-    void listSketches()
-      .then((sketches) => {
-        if (active) setStreakTarget(sevenDayStreak(sketches));
-      })
-      .catch(() => undefined);
-
-    const started = Date.now();
-    const timer = setInterval(() => {
-      const elapsed = Date.now() - started;
-      const progress = Math.min(1, elapsed / 450);
-      setDisplaySeconds(Math.round(seconds * progress));
-      setDisplayStreak(Math.round(streakTarget * progress));
-      if (progress >= 1) {
-        clearInterval(timer);
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-      }
-    }, 16);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [seconds, streakTarget]);
 
   useFocusEffect(
     useCallback(() => {
@@ -339,17 +310,6 @@ export function SketchRevealScreen({ navigation, route }: Props) {
         </View>
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.time}>{timeLine}</Text>
-        <Animated.View entering={FadeInUp.delay(45).duration(320)} style={styles.metricCard}>
-          <View style={styles.metric}>
-            <Text style={styles.metricValue}>{formatDuration(displaySeconds)}</Text>
-            <Text style={styles.metricLabel}>Drawing time</Text>
-          </View>
-          <View style={styles.metricDivider} />
-          <View style={styles.metric}>
-            <Text style={styles.metricValue}>{displayStreak}</Text>
-            <Text style={styles.metricLabel}>Day streak</Text>
-          </View>
-        </Animated.View>
 
         <View style={styles.segment}>
           <Pressable
@@ -679,37 +639,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
     color: colors.muted,
-  },
-  metricCard: {
-    marginTop: 14,
-    minHeight: 82,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#EAE6DF',
-    backgroundColor: '#FFFFFF',
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  metric: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  metricDivider: {
-    width: 1,
-    height: 44,
-    backgroundColor: '#EAE6DF',
-  },
-  metricValue: {
-    fontFamily: fonts.heading,
-    fontSize: 22,
-    lineHeight: 28,
-    color: '#141414',
-  },
-  metricLabel: {
-    marginTop: 2,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    color: '#6E6A63',
   },
   segment: {
     marginTop: 16,

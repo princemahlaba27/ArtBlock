@@ -6,12 +6,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import type { PurchasesPackage } from 'react-native-purchases';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, {
-  FadeInUp,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from 'react-native-reanimated';
 
 import {
   PACKAGE_ANNUAL,
@@ -60,45 +54,6 @@ function purchaseErrorMessage(error: unknown): string {
   }
   if (error instanceof Error && error.message) return error.message;
   return 'The purchase did not go through.';
-}
-
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-
-function TactilePressable({
-  children,
-  style,
-  onPress,
-  delay = 0,
-  ...pressableProps
-}: {
-  children: React.ReactNode;
-  style?: Parameters<typeof Pressable>[0]['style'];
-  onPress: () => void;
-  delay?: number;
-  [key: string]: unknown;
-}) {
-  const scale = useSharedValue(1);
-  const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
-  return (
-    <Animated.View entering={FadeInUp.delay(delay).duration(320)} style={animatedStyle}>
-      <AnimatedPressable
-        {...(pressableProps as object)}
-        onPressIn={() => {
-          scale.value = withSpring(0.97, { damping: 15, stiffness: 300 });
-        }}
-        onPressOut={() => {
-          scale.value = withSpring(1, { damping: 15, stiffness: 300 });
-        }}
-        onPress={() => {
-          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-          onPress();
-        }}
-        style={style}
-      >
-        {children}
-      </AnimatedPressable>
-    </Animated.View>
-  );
 }
 
 export function PaywallScreen({ navigation, route }: Props) {
@@ -362,12 +317,11 @@ export function PaywallScreen({ navigation, route }: Props) {
         Complete 2 traces for free. Unlock the mixer, photo import, and unlimited camera tracing.
       </Text>
 
-      <TactilePressable
+      <Pressable
         accessibilityRole="button"
         accessibilityState={{ selected: plan === 'annual' }}
         onPress={() => choose('annual')}
         style={[styles.card, plan === 'annual' && styles.cardOn]}
-        delay={45}
       >
         <View style={styles.badge}>
           <Text style={styles.badgeText}>Most Popular</Text>
@@ -375,19 +329,18 @@ export function PaywallScreen({ navigation, route }: Props) {
         <Text style={styles.cardTitle}>Annual</Text>
         <Text style={styles.price}>{annualPackage?.product.priceString ?? 'Loading price…'}</Text>
         <Text style={styles.cardMeta}>3-day free trial, then billed annually</Text>
-      </TactilePressable>
+      </Pressable>
 
-      <TactilePressable
+      <Pressable
         accessibilityRole="button"
         accessibilityState={{ selected: plan === 'weekly' }}
         onPress={() => choose('weekly')}
         style={[styles.card, plan === 'weekly' && styles.cardOn]}
-        delay={90}
       >
         <Text style={styles.cardTitle}>Weekly</Text>
         <Text style={styles.price}>{weeklyPackage?.product.priceString ?? 'Loading price…'}</Text>
         <Text style={styles.cardMeta}>Billed immediately. No free trial.</Text>
-      </TactilePressable>
+      </Pressable>
 
       {plan === 'annual' ? (
         <View style={styles.remindRow}>
@@ -410,14 +363,14 @@ export function PaywallScreen({ navigation, route }: Props) {
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
       <View style={styles.spacer} />
-      <TactilePressable
+      <Pressable
         accessibilityRole="button"
         disabled={purchasing}
         onPress={() => {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
           void purchasePlan();
         }}
-        style={[styles.primary, purchasing && styles.disabled]}
-        delay={135}
+        style={({ pressed }) => [styles.primary, purchasing && styles.disabled, pressed && !purchasing && styles.pressed]}
       >
         <Text style={styles.primaryText}>
           {purchasing
@@ -426,7 +379,7 @@ export function PaywallScreen({ navigation, route }: Props) {
               ? 'Start 3-day free trial'
               : 'Subscribe weekly'}
         </Text>
-      </TactilePressable>
+      </Pressable>
       <View style={styles.legalRow}>
         <TouchableOpacity
           accessibilityRole="button"
