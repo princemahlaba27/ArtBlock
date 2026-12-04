@@ -7,25 +7,10 @@ import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacit
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PRIVACY_URL, TERMS_URL } from '../constants/Legal';
+import { theme } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
+import { isPreviewDevice } from '../runtime/previewDevice';
 import { grantPremium, isPremium } from '../storage/preferences';
-import { fonts } from '../theme/colors';
-
-const paper = '#F8F9FD';
-const hero = '#FF2D55';
-const heroEnd = '#FF4B72';
-const ink = '#111118';
-const muted = '#8E8E93';
-const card = '#FFFFFF';
-const line = '#E5E5EA';
-
-const premiumShadow = {
-  shadowColor: '#000000',
-  shadowOffset: { width: 0, height: 6 },
-  shadowOpacity: 0.05,
-  shadowRadius: 12,
-  elevation: 3,
-} as const;
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Settings'>;
 type IonName = keyof typeof Ionicons.glyphMap;
@@ -52,15 +37,34 @@ const APP_STORE_ID = '';
 
 export function SettingsScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
-  const [premium, setPremium] = useState(false);
+  const [premium, setPremium] = useState<boolean | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      void isPremium().then((value) => {
-        if (active) setPremium(value);
-      });
+      void (async () => {
+        try {
+          const localPremium = await isPremium();
+          if (Platform.OS === 'web' || isPreviewDevice()) {
+            if (active) setPremium(localPremium);
+            return;
+          }
+          const purchases = await import('react-native-purchases');
+          if (!purchases.default.isConfigured()) {
+            if (active) setPremium(localPremium);
+            return;
+          }
+          const customerInfo = await purchases.default.getCustomerInfo();
+          if (active) setPremium(Boolean(customerInfo.entitlements.active.pro));
+        } catch (cause: unknown) {
+          console.warn('Subscription status could not be refreshed.', cause);
+          if (active) {
+            setPremium(false);
+            setNotice('Subscription status could not be refreshed.');
+          }
+        }
+      })();
       return () => {
         active = false;
       };
@@ -76,7 +80,7 @@ export function SettingsScreen({ navigation }: Props) {
   };
 
   const openUpgrade = () => {
-    navigation.navigate('Paywall', {
+    navigation.navigate('TrialInterstitial', {
       title: 'ArtBlock Pro',
       prompts: [],
       mode: 'single',
@@ -164,31 +168,41 @@ export function SettingsScreen({ navigation }: Props) {
 
   return (
     <View style={styles.screen}>
+      <View style={[styles.top, { paddingTop: insets.top + theme.spacing.md }]}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={goBack} style={styles.back}>
+          <Ionicons name="chevron-back" size={theme.typography.section.fontSize} color={theme.colors.inkPrimary} />
+        </TouchableOpacity>
+        {premium !== null ? (
+          <LinearGradient
+            colors={[theme.colors.proGold, theme.colors.accent]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.hero}
+          >
+            <Text style={styles.heroTitle}>ArtBlock Pro</Text>
+            <Text style={styles.heroSubtitle}>
+              {premium ? 'ArtBlock Pro is active' : 'Unlock every theme and keep creating.'}
+            </Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={premium ? 'Manage Subscription' : 'Upgrade Now'}
+              activeOpacity={0.7}
+              onPress={premium ? openManageSubscription : openUpgrade}
+              style={styles.upgrade}
+            >
+              <Text style={styles.upgradeText}>{premium ? 'Manage Subscription' : 'Upgrade to Pro'}</Text>
+            </TouchableOpacity>
+          </LinearGradient>
+        ) : null}
+      </View>
       <ScrollView
+        style={styles.scroll}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 12, paddingBottom: Math.max(insets.bottom, 24) },
+          { paddingBottom: Math.max(insets.bottom, theme.spacing.xl) },
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={goBack} style={styles.back}>
-          <Ionicons name="chevron-back" size={28} color={ink} />
-        </TouchableOpacity>
-
-        <LinearGradient colors={[hero, heroEnd]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
-          <Text style={styles.heroTitle}>ArtBlock Pro</Text>
-          <Text style={styles.heroSubtitle}>{premium ? 'ArtBlock Pro is active' : 'You are on the Free Plan'}</Text>
-          {premium ? (
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Manage Subscription" activeOpacity={0.7} onPress={openManageSubscription} style={styles.upgrade}>
-              <Text style={styles.upgradeText}>Manage Subscription</Text>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Upgrade Now" activeOpacity={0.7} onPress={openUpgrade} style={styles.upgrade}>
-              <Text style={styles.upgradeText}>Upgrade Now</Text>
-            </TouchableOpacity>
-          )}
-        </LinearGradient>
-
         <View style={styles.card}>
           {ACCOUNT_ROWS.map((row, index) => (
             <SettingsRow
@@ -253,9 +267,9 @@ function SettingsRow({
       onPress={onPress}
       style={[styles.row, !last && styles.rowRule]}
     >
-      <Ionicons name={icon} size={22} color={ink} />
+      <Ionicons name={icon} size={theme.typography.section.fontSize} color={theme.colors.inkPrimary} />
       <Text style={styles.rowLabel}>{label}</Text>
-      <Ionicons name="chevron-forward" size={18} color={muted} />
+      <Ionicons name="chevron-forward" size={theme.typography.body.fontSize} color={theme.colors.inkSecondary} />
     </TouchableOpacity>
   );
 }
@@ -263,88 +277,87 @@ function SettingsRow({
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: paper,
+    backgroundColor: theme.colors.background,
+  },
+  top: {
+    paddingHorizontal: theme.spacing.lg,
+    gap: theme.spacing.md,
+  },
+  scroll: {
+    flex: 1,
   },
   content: {
-    paddingHorizontal: 20,
-    gap: 16,
+    paddingTop: theme.spacing.xl,
+    paddingHorizontal: theme.spacing.lg,
+    gap: theme.spacing.xl,
   },
   back: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: theme.spacing.xl + theme.spacing.md,
+    height: theme.spacing.xl + theme.spacing.md,
+    borderRadius: theme.radius.button,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: card,
-    ...premiumShadow,
+    backgroundColor: theme.colors.surface,
+    ...theme.shadows.studioCard,
   },
   hero: {
-    borderRadius: 16,
-    padding: 20,
+    borderRadius: theme.radius.card,
+    padding: theme.spacing.lg,
+    gap: theme.spacing.sm,
   },
   heroTitle: {
-    fontFamily: fonts.headingBold,
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.5,
-    color: card,
+    ...theme.typography.title,
+    color: theme.colors.inkPrimary,
   },
   heroSubtitle: {
-    marginTop: 6,
-    fontFamily: fonts.body,
-    fontSize: 16,
-    lineHeight: 22,
-    color: card,
+    ...theme.typography.body,
+    color: theme.colors.inkPrimary,
   },
   upgrade: {
-    marginTop: 20,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: card,
+    marginTop: theme.spacing.sm,
+    minHeight: theme.spacing.xl * 2,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: theme.spacing.lg,
   },
   upgradeText: {
-    fontFamily: fonts.headingBold,
-    fontSize: 17,
-    color: hero,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
   },
   card: {
-    backgroundColor: card,
-    borderRadius: 16,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.card,
     overflow: 'hidden',
-    ...premiumShadow,
+    ...theme.shadows.studioCard,
   },
   group: {
-    gap: 8,
+    gap: theme.spacing.md,
   },
   groupLabel: {
-    fontFamily: fonts.body,
-    fontSize: 14,
-    color: muted,
-    paddingHorizontal: 4,
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
+    paddingHorizontal: theme.spacing.xs,
   },
   row: {
-    minHeight: 56,
-    paddingHorizontal: 16,
+    minHeight: theme.spacing.xl * 2,
+    paddingHorizontal: theme.spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: theme.spacing.md,
   },
   rowRule: {
     borderBottomWidth: 1,
-    borderBottomColor: line,
+    borderBottomColor: theme.colors.border,
   },
   rowLabel: {
     flex: 1,
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
-    color: ink,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
   },
   notice: {
-    fontFamily: fonts.body,
-    fontSize: 14,
-    lineHeight: 20,
-    color: muted,
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
   },
 });

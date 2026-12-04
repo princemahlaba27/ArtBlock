@@ -302,7 +302,7 @@ export function InstantStudioScreen({ navigation }: Props) {
     targetImageUri = imageUriRef.current ?? imageUri ?? '',
   ) => {
     if (!targetImageUri) return;
-    navigation.navigate('Paywall', {
+    navigation.navigate('TrialInterstitial', {
       ...traceParams(targetImageUri),
       intent: 'trace',
       hard: completed >= 2,
@@ -398,7 +398,7 @@ export function InstantStudioScreen({ navigation }: Props) {
 
   const openProThemePaywall = () => {
     setThemeSheetVisible(false);
-    navigation.navigate('Paywall', {
+    navigation.navigate('TrialInterstitial', {
       title: 'ArtBlock Pro',
       prompts: [],
       mode: 'single',

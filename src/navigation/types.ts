@@ -35,6 +35,7 @@ export type RootStackParamList = {
   Studio: undefined;
   Settings: undefined;
   Canvas: DeckParams;
+  TrialInterstitial: PaywallParams;
   Paywall: PaywallParams;
   Trace: DeckParams;
   ScreenTrace: DeckParams;

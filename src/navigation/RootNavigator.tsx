@@ -19,6 +19,7 @@ import { SketchRevealScreen } from '../screens/SketchRevealScreen';
 import { InstantStudioScreen } from '../screens/InstantStudioScreen';
 import { ScreenTraceScreen } from '../screens/ScreenTraceScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
+import { TrialInterstitialScreen } from '../screens/TrialInterstitialScreen';
 import { colors, fonts } from '../theme/colors';
 
 const ONBOARDING_COMPLETED_KEY = '@artblock_onboarding_completed';
@@ -42,6 +43,7 @@ const routeNames: (keyof RootStackParamList)[] = [
   'Studio',
   'Settings',
   'Canvas',
+  'TrialInterstitial',
   'Paywall',
   'Trace',
   'ScreenTrace',
@@ -116,6 +118,11 @@ export default function RootNavigator() {
         <Stack.Screen name="Studio" component={InstantStudioScreen} options={{ headerShown: false }} />
         <Stack.Screen name="Settings" component={SettingsScreen} options={{ headerShown: false }} />
         <Stack.Screen name="Canvas" component={CanvasBuilderScreen} options={{ headerShown: false }} />
+        <Stack.Screen
+          name="TrialInterstitial"
+          component={TrialInterstitialScreen}
+          options={{ headerShown: false, animation: 'fade' }}
+        />
         <Stack.Screen
           name="Paywall"
           component={PaywallScreen}

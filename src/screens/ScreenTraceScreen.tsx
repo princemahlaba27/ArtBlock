@@ -10,7 +10,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { theme } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
-import { markFreeTraceUsed, markTraceCompleted } from '../storage/preferences';
+import {
+  markFreeTraceUsed,
+  markTraceCompleted,
+  requestReviewAfterFirstTrace,
+} from '../storage/preferences';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ScreenTrace'>;
 type BrightnessModule = typeof import('expo-brightness');
@@ -132,6 +136,9 @@ export function ScreenTraceScreen({ navigation, route }: Props) {
     try {
       await markTraceCompleted();
       setFinished(true);
+      void requestReviewAfterFirstTrace().catch((cause: unknown) => {
+        console.warn('Store review could not be requested after the first trace.', cause);
+      });
     } catch (cause: unknown) {
       console.warn('Screen trace completion could not be saved.', cause);
       setError('Your progress could not be saved. Please try again.');
@@ -269,8 +276,8 @@ export function ScreenTraceScreen({ navigation, route }: Props) {
       {finished ? (
         <View style={styles.finishedOverlay}>
           <View style={styles.finishedCard}>
-            <Text style={styles.finishedTitle}>Drawing complete</Text>
-            <Text style={styles.finishedBody}>Your screen tracing session has been recorded.</Text>
+            <Text style={styles.finishedTitle}>Art block cured</Text>
+            <Text style={styles.finishedBody}>Your trace is finished. Take a moment to enjoy what you made.</Text>
             <Pressable accessibilityRole="button" onPress={leaveScreen} style={styles.finishButton}>
               <Text style={styles.finishText}>Back to Studio</Text>
             </Pressable>

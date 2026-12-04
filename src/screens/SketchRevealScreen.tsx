@@ -4,7 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import * as Sharing from 'expo-sharing';
 import { usePostHog } from 'posthog-react-native';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -22,16 +22,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SvgXml } from 'react-native-svg';
 
 import { PermissionPrimer } from '../components/PermissionPrimer';
+import { theme } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
 import { isPremium, requestReviewAfterFirstTrace, saveFeedback } from '../storage/preferences';
 import { deleteSketch, formatDuration, saveSketch } from '../storage/sketchbook';
-import { buttonShadow, colors, fonts, layout, shadow } from '../theme/colors';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Reveal'>;
 type PreviewMode = 'reference' | 'photo';
 
-const PRIMARY = '#FF2D55';
-const EXPORT_BG = '#0F0F12';
+const PRIMARY = theme.colors.accent;
+const EXPORT_BG = theme.colors.inkPrimary;
 const SHEET_WIDTH = 1080;
 const SHEET_HEIGHT = 1920;
 const WATERMARK = '✏️ Traced with ArtBlock';
@@ -68,6 +68,8 @@ export function SketchRevealScreen({ navigation, route }: Props) {
   const posthog = usePostHog();
   const insets = useSafeAreaInsets();
   const { title, photoUri } = route.params;
+  const completedLiveTrace =
+    !route.params.id && (route.params.seconds !== undefined || Boolean(route.params.svg));
   const [sketchId, setSketchId] = useState(route.params.id?.trim() || undefined);
   const seconds = route.params.duration ?? route.params.seconds ?? 0;
   const svg = route.params.svg ?? '';
@@ -97,6 +99,13 @@ export function SketchRevealScreen({ navigation, route }: Props) {
   const timeLine =
     seconds <= 0 ? 'You drew for less than a second.' : `You drew for ${drawingDurationText}.`;
   const showWatermark = isPro ? includeBadge : true;
+
+  useEffect(() => {
+    if (!completedLiveTrace) return;
+    void requestReviewAfterFirstTrace().catch((cause: unknown) => {
+      console.warn('Store review could not be requested after the first trace.', cause);
+    });
+  }, [completedLiveTrace]);
 
   useFocusEffect(
     useCallback(() => {
@@ -271,7 +280,7 @@ export function SketchRevealScreen({ navigation, route }: Props) {
   };
 
   const openUpgrade = () => {
-    navigation.navigate('Paywall', {
+    navigation.navigate('TrialInterstitial', {
       title: 'ArtBlock Pro',
       prompts: [],
       mode: 'single',
@@ -288,7 +297,10 @@ export function SketchRevealScreen({ navigation, route }: Props) {
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 12, paddingBottom: Math.max(insets.bottom, 16) + 12 },
+          {
+            paddingTop: insets.top + theme.spacing.md,
+            paddingBottom: Math.max(insets.bottom, theme.spacing.md) + theme.spacing.md,
+          },
         ]}
         showsVerticalScrollIndicator={false}
       >
@@ -310,6 +322,19 @@ export function SketchRevealScreen({ navigation, route }: Props) {
         </View>
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.time}>{timeLine}</Text>
+        {completedLiveTrace ? (
+          <View style={styles.completion}>
+            <Ionicons
+              name="checkmark-circle"
+              size={theme.typography.title.fontSize}
+              color={theme.colors.success}
+            />
+            <View style={styles.completionCopy}>
+              <Text style={styles.completionTitle}>Art block cured</Text>
+              <Text style={styles.completionBody}>Your trace is finished. Take a moment to enjoy what you made.</Text>
+            </View>
+          </View>
+        ) : null}
 
         <View style={styles.segment}>
           <Pressable
@@ -385,8 +410,8 @@ export function SketchRevealScreen({ navigation, route }: Props) {
                 setIncludeBadge(next);
                 void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
               }}
-              trackColor={{ false: '#D1D1D6', true: PRIMARY }}
-              thumbColor={colors.white}
+              trackColor={{ false: theme.colors.border, true: PRIMARY }}
+              thumbColor={theme.colors.surface}
               accessibilityLabel="Include ArtBlock badge"
             />
           </View>
@@ -447,7 +472,7 @@ export function SketchRevealScreen({ navigation, route }: Props) {
                   value={feedback}
                   onChangeText={setFeedback}
                   placeholder="Tell us in a sentence"
-                  placeholderTextColor={colors.muted}
+                  placeholderTextColor={theme.colors.inkSecondary}
                   style={styles.input}
                   multiline
                 />
@@ -544,12 +569,14 @@ export function SketchRevealScreen({ navigation, route }: Props) {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.canvas,
+    backgroundColor: theme.colors.background,
     overflow: 'visible',
   },
   content: {
-    paddingHorizontal: 16,
-    backgroundColor: colors.canvas,
+    paddingHorizontal: theme.spacing.lg,
+    paddingBottom: theme.spacing.xl,
+    gap: theme.spacing.xl,
+    backgroundColor: theme.colors.background,
   },
   header: {
     flexDirection: 'row',
@@ -558,248 +585,229 @@ const styles = StyleSheet.create({
   },
   back: {
     alignSelf: 'flex-start',
-    paddingVertical: 6,
+    paddingVertical: theme.spacing.sm,
   },
   trash: {
-    width: 40,
-    height: 40,
+    width: theme.spacing.xl + theme.spacing.md,
+    height: theme.spacing.xl + theme.spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
   confirmLayer: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(17, 17, 24, 0.45)',
+    backgroundColor: theme.colors.hudDark,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
+    padding: theme.spacing.xl,
   },
   confirmCard: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: colors.card,
-    borderRadius: layout.cardRadius,
-    padding: 20,
-    ...shadow,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.card,
+    padding: theme.spacing.lg,
+    gap: theme.spacing.sm,
+    ...theme.shadows.studioCard,
   },
   confirmTitle: {
-    color: colors.ink,
-    fontFamily: fonts.headingBold,
-    fontSize: 18,
-    lineHeight: 24,
+    ...theme.typography.section,
+    color: theme.colors.inkPrimary,
   },
   confirmBody: {
-    marginTop: 8,
-    color: colors.muted,
-    fontFamily: fonts.body,
-    fontSize: 15,
-    lineHeight: 22,
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
   },
   confirmCancel: {
-    marginTop: 18,
-    height: 48,
-    borderRadius: 24,
+    marginTop: theme.spacing.sm,
+    minHeight: theme.spacing.xl * 2,
+    borderRadius: theme.radius.button,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.canvas,
+    backgroundColor: theme.colors.background,
   },
   confirmCancelText: {
-    color: colors.ink,
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
   },
   confirmDelete: {
-    marginTop: 10,
-    height: 48,
-    borderRadius: 24,
+    minHeight: theme.spacing.xl * 2,
+    borderRadius: theme.radius.button,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: PRIMARY,
+    backgroundColor: theme.colors.accent,
   },
   confirmDeleteText: {
-    color: colors.white,
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.surface,
   },
   backText: {
-    color: PRIMARY,
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.accent,
   },
   title: {
-    marginTop: 8,
-    fontFamily: fonts.heading,
-    fontSize: 22,
-    lineHeight: 28,
-    letterSpacing: -0.4,
-    color: colors.ink,
+    ...theme.typography.title,
+    color: theme.colors.inkPrimary,
   },
   time: {
-    marginTop: 6,
-    fontFamily: fonts.body,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.muted,
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
+  },
+  completion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.md,
+    padding: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radius.card,
+    backgroundColor: theme.colors.surfaceMuted,
+  },
+  completionCopy: {
+    flex: 1,
+    gap: theme.spacing.xs,
+  },
+  completionTitle: {
+    ...theme.typography.section,
+    color: theme.colors.inkPrimary,
+  },
+  completionBody: {
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
   },
   segment: {
-    marginTop: 16,
     flexDirection: 'row',
-    padding: 4,
-    borderRadius: 28,
-    backgroundColor: colors.card,
-    ...shadow,
+    padding: theme.spacing.xs,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.surface,
+    ...theme.shadows.studioCard,
   },
   segmentItem: {
     flex: 1,
-    height: 40,
-    borderRadius: 22,
+    minHeight: theme.spacing.xl * 2,
+    borderRadius: theme.radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   segmentOn: {
-    backgroundColor: PRIMARY,
+    backgroundColor: theme.colors.accent,
   },
   segmentText: {
-    color: colors.ink,
-    fontFamily: fonts.headingBold,
-    fontSize: 14,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
   },
   segmentTextOn: {
-    color: colors.white,
+    color: theme.colors.surface,
   },
   preview: {
-    marginTop: 12,
     height: 440,
-    borderRadius: layout.cardRadius,
+    borderRadius: theme.radius.card,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.card,
-    ...shadow,
+    backgroundColor: theme.colors.surface,
+    ...theme.shadows.studioCard,
   },
   missing: {
-    color: colors.muted,
-    fontFamily: fonts.bodyMedium,
-    fontSize: 15,
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
   },
   help: {
-    marginTop: 14,
-    marginBottom: 8,
-    fontFamily: fonts.bodyMedium,
-    fontSize: 13,
-    color: colors.muted,
+    ...theme.typography.caption,
+    color: theme.colors.inkSecondary,
   },
   banner: {
-    marginTop: 16,
-    backgroundColor: colors.card,
-    borderRadius: layout.cardRadius,
-    padding: 14,
-    ...shadow,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.card,
+    padding: theme.spacing.md,
+    ...theme.shadows.studioCard,
   },
   bannerText: {
-    color: colors.ink,
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
-    lineHeight: 22,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
   },
   stars: {
     flexDirection: 'row',
-    gap: 8,
-    marginTop: 10,
+    gap: theme.spacing.sm,
+    marginTop: theme.spacing.sm,
   },
   star: {
-    fontSize: 28,
-    color: colors.muted,
+    fontSize: theme.typography.title.fontSize,
+    color: theme.colors.inkSecondary,
   },
   starOn: {
-    color: PRIMARY,
+    color: theme.colors.accent,
   },
   input: {
-    marginTop: 8,
-    minHeight: 72,
-    borderRadius: 16,
-    backgroundColor: colors.canvas,
-    padding: 12,
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 15,
+    marginTop: theme.spacing.sm,
+    minHeight: theme.spacing.xl * 3,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.background,
+    padding: theme.spacing.md,
+    color: theme.colors.inkPrimary,
+    ...theme.typography.body,
     textAlignVertical: 'top',
   },
   error: {
-    marginTop: 12,
-    color: colors.accent,
-    fontFamily: fonts.bodyMedium,
-    fontSize: 14,
-    lineHeight: 20,
+    ...theme.typography.body,
+    color: theme.colors.accent,
   },
   primary: {
-    marginTop: 16,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: PRIMARY,
+    minHeight: theme.spacing.xl * 2,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
-    ...buttonShadow,
-    shadowColor: PRIMARY,
+    ...theme.shadows.studioCard,
+    shadowColor: theme.colors.accent,
   },
   primaryText: {
-    color: colors.white,
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.surface,
   },
   badgeRow: {
-    marginTop: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    backgroundColor: colors.card,
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    ...shadow,
+    gap: theme.spacing.md,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.card,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
+    ...theme.shadows.studioCard,
   },
   badgeLabel: {
     flex: 1,
-    color: colors.ink,
-    fontFamily: fonts.bodyMedium,
-    fontSize: 15,
-    lineHeight: 20,
+    ...theme.typography.body,
+    color: theme.colors.inkPrimary,
   },
   secondary: {
-    marginTop: 12,
-    height: 56,
-    borderRadius: 28,
+    minHeight: theme.spacing.xl * 2,
+    borderRadius: theme.radius.button,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.card,
-    ...shadow,
+    backgroundColor: theme.colors.surface,
+    ...theme.shadows.studioCard,
   },
   secondaryText: {
-    color: colors.ink,
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
   },
   watermarkNote: {
-    marginTop: 10,
-    paddingVertical: 4,
+    paddingVertical: theme.spacing.xs,
     alignItems: 'center',
   },
   watermarkNoteText: {
+    ...theme.typography.caption,
     color: PRIMARY,
-    fontFamily: fonts.bodyMedium,
-    fontSize: 13,
-    lineHeight: 18,
     textAlign: 'center',
   },
   link: {
-    marginTop: 8,
-    height: 44,
+    minHeight: theme.spacing.xl + theme.spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
   linkText: {
+    ...theme.typography.bodyStrong,
     color: PRIMARY,
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
   },
   disabled: {
     opacity: 0.5,
@@ -820,37 +828,35 @@ const styles = StyleSheet.create({
   },
   capsule: {
     alignSelf: 'center',
-    marginTop: 72,
+    marginTop: theme.spacing.xl * 3,
     maxWidth: 960,
-    paddingHorizontal: 28,
-    paddingVertical: 16,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    paddingHorizontal: theme.spacing.xl + theme.spacing.xs,
+    paddingVertical: theme.spacing.md,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.hudDark,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.22)',
+    borderColor: theme.colors.border,
   },
   capsuleText: {
-    color: colors.white,
-    fontFamily: fonts.headingBold,
-    fontSize: 28,
-    letterSpacing: 1.4,
+    ...theme.typography.display,
+    color: theme.colors.surface,
     textAlign: 'center',
   },
   exportCard: {
     alignSelf: 'center',
-    marginTop: 36,
+    marginTop: theme.spacing.xl + theme.spacing.md,
     width: 952,
     height: 1360,
-    borderRadius: 40,
-    backgroundColor: colors.white,
+    borderRadius: theme.radius.card,
+    backgroundColor: theme.colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.7)',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 18 },
+    borderColor: theme.colors.border,
+    shadowColor: theme.colors.inkPrimary,
+    shadowOffset: { width: 0, height: theme.spacing.md },
     shadowOpacity: 0.4,
-    shadowRadius: 28,
+    shadowRadius: theme.spacing.lg,
     elevation: 16,
     overflow: 'hidden',
   },
@@ -862,16 +868,15 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 56,
     bottom: 64,
-    paddingHorizontal: 22,
-    paddingVertical: 14,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.sm,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.hudDark,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.38)',
+    borderColor: theme.colors.border,
   },
   frostText: {
-    color: colors.white,
-    fontFamily: fonts.headingBold,
-    fontSize: 26,
+    ...theme.typography.section,
+    color: theme.colors.surface,
   },
 });

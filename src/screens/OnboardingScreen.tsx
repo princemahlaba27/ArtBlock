@@ -8,6 +8,7 @@ import {
   Easing,
   Image,
   Linking,
+  Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -21,7 +22,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PROD_ID_ANNUAL, PROD_ID_WEEKLY } from '../billing/products';
+import { TrialInterstitialContent } from '../components/TrialInterstitialContent';
 import { PRIVACY_URL, TERMS_URL } from '../constants/Legal';
+import { theme } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
 import { isPreviewDevice } from '../runtime/previewDevice';
 import { grantPremium } from '../storage/preferences';
@@ -114,6 +117,8 @@ export function OnboardingScreen({ navigation }: Props) {
   const [plan, setPlan] = useState<PlanId>('annual');
   const [purchasing, setPurchasing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [trialInterstitial, setTrialInterstitial] = useState(false);
+  const [trialAccepted, setTrialAccepted] = useState(false);
 
   const width = frame.width;
   const paywall = page === 5;
@@ -126,7 +131,7 @@ export function OnboardingScreen({ navigation }: Props) {
     if (!goalRef.current && index > 1) return 1;
     if (!skillRef.current && index > 2) return 2;
     if (!surfaceRef.current && index > 3) return 3;
-    return Math.min(5, Math.max(0, index));
+    return Math.min(trialAccepted ? 5 : 4, Math.max(0, index));
   };
 
   const showPage = (next: number) => {
@@ -158,13 +163,7 @@ export function OnboardingScreen({ navigation }: Props) {
     setLoaderCopy(LOADER_START);
     const copyTimer = setTimeout(() => setLoaderCopy(LOADER_READY), 1500);
     const advanceTimer = setTimeout(() => {
-      moving.current = true;
-      pageRef.current = 5;
-      setPage(5);
-      scroller.current?.scrollTo({ x: width * 5, animated: false });
-      requestAnimationFrame(() => {
-        moving.current = false;
-      });
+      setTrialInterstitial(true);
     }, 3000);
     return () => {
       clearTimeout(copyTimer);
@@ -263,6 +262,18 @@ export function OnboardingScreen({ navigation }: Props) {
     if (current === 2 && !skillRef.current) return;
     if (current === 3 && !surfaceRef.current) return;
     goTo(current + 1);
+  };
+
+  const continueToPlans = () => {
+    setTrialInterstitial(false);
+    setTrialAccepted(true);
+    moving.current = true;
+    pageRef.current = 5;
+    setPage(5);
+    scroller.current?.scrollTo({ x: width * 5, animated: false });
+    requestAnimationFrame(() => {
+      moving.current = false;
+    });
   };
 
   const cardWidth = Math.min(Math.max(width - 48, 0), 440);
@@ -491,11 +502,41 @@ export function OnboardingScreen({ navigation }: Props) {
           </TouchableOpacity>
         </View>
       )}
+      <Modal
+        visible={trialInterstitial}
+        transparent
+        animationType="fade"
+        onRequestClose={leaveToStudio}
+      >
+        <View
+          style={[
+            styles.trialOverlay,
+            {
+              paddingTop: insets.top + theme.spacing.xl,
+              paddingBottom: insets.bottom + theme.spacing.xl,
+            },
+          ]}
+        >
+          {trialInterstitial ? (
+            <TrialInterstitialContent
+              onContinue={continueToPlans}
+              onSkip={leaveToStudio}
+            />
+          ) : null}
+        </View>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  trialOverlay: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: theme.spacing.lg,
+    backgroundColor: theme.colors.hudDark,
+  },
   screen: {
     flex: 1,
     backgroundColor: paper,
