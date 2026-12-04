@@ -1,0 +1,6 @@
+## Non-negotiable design rules
+
+- Never hardcode hex colors or magic spacing numbers. Import design tokens from `src/constants/theme.ts`.
+- Every screen root must use `useSafeAreaInsets()` so no elements touch the status bar or home indicator.
+- Use exactly `spacing.lg` (20px) for horizontal screen padding and `spacing.xl` (24px) for vertical gaps between sections.
+- Use one primary CTA per screen. Do not place floating pills over artwork or camera feeds.

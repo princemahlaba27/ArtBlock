@@ -9,13 +9,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Image, Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { theme } from '../constants/theme';
 import type { RevealParams, RootStackParamList } from '../navigation/types';
 import { isPreviewDevice } from '../runtime/previewDevice';
 import { getTracesCompleted, grantPremium, isPremium as readLocalPremium } from '../storage/preferences';
 import { formatDuration, listSketches, persistImportedImage, type SketchRecord } from '../storage/sketchbook';
 import { colors, fonts, layout } from '../theme/colors';
 
-const paper = '#F8F9FD';
 const hero = '#FF2D55';
 const ink = '#111118';
 const muted = '#8E8E93';
@@ -526,7 +526,7 @@ export function InstantStudioScreen({ navigation }: Props) {
   };
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
+    <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       {cameraSlip ? (
         <TouchableOpacity
           accessibilityLabel="Close camera prompt"
@@ -665,8 +665,8 @@ export function InstantStudioScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: paper,
-    paddingHorizontal: 20,
+    backgroundColor: theme.colors.background,
+    paddingHorizontal: theme.spacing.lg,
   },
   scroll: {
     flex: 1,
