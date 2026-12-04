@@ -3,94 +3,21 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
+import * as WebBrowser from 'expo-web-browser';
 import { useFocusEffect } from '@react-navigation/native';
 import { usePostHog } from 'posthog-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Image, Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, AppState, Image, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { IdeaRoulette } from '../components/IdeaRoulette';
+import { ThemeFilterSheet } from '../components/ThemeFilterSheet';
 import { theme } from '../constants/theme';
+import { rouletteThemes, type RouletteThemeId } from '../data/roulettePrompts';
 import type { RevealParams, RootStackParamList } from '../navigation/types';
 import { isPreviewDevice } from '../runtime/previewDevice';
 import { getTracesCompleted, grantPremium, isPremium as readLocalPremium } from '../storage/preferences';
 import { formatDuration, listSketches, persistImportedImage, type SketchRecord } from '../storage/sketchbook';
-import { colors, fonts, layout } from '../theme/colors';
-
-const hero = '#FF2D55';
-const ink = '#111118';
-const muted = '#8E8E93';
-const card = '#FFFFFF';
-const inactive = '#E5E5EA';
-const secondary = '#F2F3F8';
-
-const premiumShadow = {
-  shadowColor: '#000000',
-  shadowOffset: { width: 0, height: 6 },
-  shadowOpacity: 0.05,
-  shadowRadius: 12,
-  elevation: 3,
-} as const;
-
-type DrawingIdea = {
-  title: string;
-  category?: string;
-  difficulty?: 'Easy' | 'Medium' | 'Hard';
-};
-
-const EXISTING_IDEAS: DrawingIdea[] = [
-  { title: 'Aesthetic anime eye sketch' },
-  { title: 'Y2K tattoo stencil' },
-  { title: 'Simple Marvel character drawing' },
-  { title: 'Minimalist butterfly line art' },
-  { title: 'Coquette bow doodle' },
-  { title: 'Dark grunge skull sketch' },
-];
-
-const VIRAL_DRAWING_IDEAS: DrawingIdea[] = [
-  { title: 'Flowing twin koi fish', category: 'sea creatures', difficulty: 'Medium' },
-  { title: 'Great white shark sketch', category: 'sea creatures', difficulty: 'Medium' },
-  { title: 'Sea turtle shell outline', category: 'sea creatures', difficulty: 'Easy' },
-  { title: 'Deep sea jellyfish tentacles', category: 'sea creatures', difficulty: 'Easy' },
-  { title: 'Interlocking hands study', category: 'hands', difficulty: 'Hard' },
-  { title: 'Reaching fingertips perspective', category: 'hands', difficulty: 'Hard' },
-  { title: 'Hand holding acoustic guitar fret', category: 'hands', difficulty: 'Medium' },
-  { title: 'Minimalist pinky promise gesture', category: 'hands', difficulty: 'Easy' },
-  { title: 'Tangled wired earphones', category: 'randoms', difficulty: 'Easy' },
-  { title: 'Retro click-wheel MP3 player', category: 'randoms', difficulty: 'Easy' },
-  { title: 'Piano keys lace edge border', category: 'randoms', difficulty: 'Medium' },
-  { title: 'Starfish & doodle sparkles', category: 'randoms', difficulty: 'Easy' },
-  { title: 'Cherry blossom branch cascade', category: 'flowers', difficulty: 'Medium' },
-  { title: 'Detailed tiger lily stem', category: 'flowers', difficulty: 'Medium' },
-  { title: 'Wildflower outline cluster', category: 'flowers', difficulty: 'Easy' },
-  { title: 'Doodle vine with ladybug', category: 'nature', difficulty: 'Easy' },
-  { title: 'Steaming vintage teacup', category: 'classic', difficulty: 'Easy' },
-  { title: 'Antique phonograph horn', category: 'classic', difficulty: 'Medium' },
-  { title: 'Fairytale mushroom cottage', category: 'classic', difficulty: 'Easy' },
-  { title: 'Dragonfly with cosmic stardust', category: 'nature', difficulty: 'Easy' },
-  { title: 'Anime hypnotic spiral iris', category: 'eyes', difficulty: 'Medium' },
-  { title: 'Soft eyelash pencil study', category: 'eyes', difficulty: 'Medium' },
-  { title: 'Dramatic shaded gaze', category: 'eyes', difficulty: 'Hard' },
-  { title: 'Fox listening to tiny bird', category: 'animals', difficulty: 'Medium' },
-  { title: 'Playful puppy head tilt', category: 'animals', difficulty: 'Easy' },
-  { title: 'Stretching kitten yawn', category: 'animals', difficulty: 'Medium' },
-  { title: 'Graceful origami-style swan', category: 'animals', difficulty: 'Easy' },
-];
-
-const EXISTING_TITLES = new Set(EXISTING_IDEAS.map((idea) => idea.title));
-
-const PROMPTS: DrawingIdea[] = [
-  ...EXISTING_IDEAS,
-  ...VIRAL_DRAWING_IDEAS.filter((idea) => !EXISTING_TITLES.has(idea.title)),
-];
-
-function titleCaseCategory(category: string): string {
-  return category.charAt(0).toUpperCase() + category.slice(1);
-}
-
-function ideaRibbonTitle(idea: DrawingIdea): string {
-  if (!idea.category) return idea.title;
-  return `${titleCaseCategory(idea.category)}: ${idea.title}`;
-}
 
 type CameraPermissionApi = {
   getPermissionsAsync?: () => Promise<{ granted: boolean }>;
@@ -172,14 +99,9 @@ async function loadCameraPermissions(): Promise<CameraPermissionApi> {
   return camera.Camera as CameraPermissionApi;
 }
 
-function differentPrompt(current: number) {
-  const next = Math.floor(Math.random() * (PROMPTS.length - 1));
-  return next >= current ? next + 1 : next;
-}
-
 function alertNoImage() {
   try {
-    Alert.alert("No image found. If you took a screenshot, tap 'Choose from Gallery'.");
+    Alert.alert("No image found. Tap 'Import from Photos' to choose a reference.");
   } catch {
     // Web builds where Alert is a no-op must not redbox.
   }
@@ -214,53 +136,32 @@ function pastedImageText(text: string): 'image' | 'link' | 'empty' {
 export function InstantStudioScreen({ navigation }: Props) {
   const posthog = usePostHog();
   const insets = useSafeAreaInsets();
-  const [promptIndex, setPromptIndex] = useState(() => Math.floor(Math.random() * PROMPTS.length));
+  const [activeThemeIds, setActiveThemeIds] = useState<RouletteThemeId[]>(['trending', 'anime']);
+  const [selection, setSelection] = useState<{ style: string; subject: string } | null>(null);
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
   const [cameraSlip, setCameraSlip] = useState(false);
+  const [themeSheetVisible, setThemeSheetVisible] = useState(false);
+  const [showPasteBanner, setShowPasteBanner] = useState(false);
   const [isPremium, setIsPremium] = useState(false);
   const [tracesCompleted, setTracesCompleted] = useState(0);
   const [recentSketches, setRecentSketches] = useState<SketchRecord[]>([]);
   const [recentReady, setRecentReady] = useState(false);
   const [recentFailed, setRecentFailed] = useState(false);
   const imageUriRef = useRef<string | null>(null);
-  const handlePasteRef = useRef<(quiet?: boolean) => Promise<void>>(async () => undefined);
-  const idea = PROMPTS[promptIndex] ?? PROMPTS[0];
-  const prompt = idea.title;
+  const handlePasteRef = useRef<(quiet?: boolean) => Promise<boolean>>(async () => false);
+  const activeThemes = useMemo(
+    () => rouletteThemes.filter((promptTheme) => activeThemeIds.includes(promptTheme.id)),
+    [activeThemeIds],
+  );
+  const prompt = selection ? `${selection.style} ${selection.subject}` : 'Drawing reference';
 
-  const reroll = () => {
-    void Haptics.selectionAsync().catch(() => undefined);
-    setPromptIndex((current) => differentPrompt(current));
-  };
-
-  const searchPinterest = () => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-    const query = encodeURIComponent(prompt);
-    const appUrl = 'pinterest://search/?q=' + query;
-    const webUrl = 'https://www.pinterest.com/search/pins/?q=' + query;
-    const openWeb = () => Linking.openURL(webUrl).catch(() => undefined);
-
-    if (Platform.OS === 'web') {
-      void openWeb();
-      return;
-    }
-
-    void (async () => {
-      try {
-        const canOpen = await Linking.canOpenURL(appUrl);
-        if (!canOpen) {
-          await openWeb();
-          return;
-        }
-        await Linking.openURL(appUrl);
-      } catch {
-        await openWeb();
-      }
-    })();
-  };
+  const handleSelectionChange = useCallback((nextSelection: { style: string; subject: string } | null) => {
+    setSelection(nextSelection);
+  }, []);
 
   const handlePaste = async (quiet = false) => {
-    if (pasting) return;
+    if (pasting) return false;
     setPasting(true);
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
     try {
@@ -283,7 +184,7 @@ export function InstantStudioScreen({ navigation }: Props) {
             imageUriRef.current = null;
             setImageUri(null);
             if (!quiet) alertInvalidLink();
-            return;
+            return false;
           }
         } catch {
           uri = null;
@@ -291,25 +192,30 @@ export function InstantStudioScreen({ navigation }: Props) {
       }
       if (!uri) {
         if (!quiet) alertNoImage();
-        return;
+        return false;
       }
       const permanentUri = Platform.OS === 'web' ? uri : await persistImportedImage(uri);
       imageUriRef.current = permanentUri;
       setImageUri(permanentUri);
+      return true;
     } catch {
       if (!quiet) alertNoImage();
+      return false;
     } finally {
       setPasting(false);
     }
   };
   handlePasteRef.current = handlePaste;
 
-  const chooseFromGallery = async () => {
+  const chooseFromGallery = async (onImported?: (uri: string) => void) => {
     try {
       if (Platform.OS !== 'web') {
         const current = await ImagePicker.getMediaLibraryPermissionsAsync();
         const next = current.granted ? current : await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!next.granted) return;
+        if (!next.granted) {
+          Alert.alert('Photo access needed', 'Allow photo access to import a reference image.');
+          return;
+        }
       }
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -320,8 +226,10 @@ export function InstantStudioScreen({ navigation }: Props) {
       const permanentUri = Platform.OS === 'web' ? uri : await persistImportedImage(uri);
       imageUriRef.current = permanentUri;
       setImageUri(permanentUri);
-    } catch {
-      // A closed picker or a missing native module leaves the frame as it is.
+      onImported?.(permanentUri);
+    } catch (error) {
+      console.warn('Photo import could not be completed.', error);
+      Alert.alert('Could not import photo', 'Please try again.');
     }
   };
 
@@ -389,32 +297,35 @@ export function InstantStudioScreen({ navigation }: Props) {
           if (!hasImage || imageUriRef.current) return;
           await handlePasteRef.current(true);
         } catch {
-          // Web builds without clipboard image APIs stay on the manual Paste button.
+          // Web builds without clipboard image APIs leave paste available from the banner.
         }
       })();
     });
     return () => subscription.remove();
   }, []);
 
-  const traceParams = () => ({
+  const traceParams = (targetImageUri = imageUriRef.current ?? imageUri ?? '') => ({
     title: prompt,
     prompts: [prompt],
     mode: 'single' as const,
-    imageUri: imageUri ?? '',
+    imageUri: targetImageUri,
   });
 
-  const openPaywall = (completed = tracesCompleted) => {
-    if (!imageUri) return;
+  const openPaywall = (
+    completed = tracesCompleted,
+    targetImageUri = imageUriRef.current ?? imageUri ?? '',
+  ) => {
+    if (!targetImageUri) return;
     navigation.navigate('Paywall', {
-      ...traceParams(),
+      ...traceParams(targetImageUri),
       intent: 'trace',
       hard: completed >= 2,
     });
   };
 
-  const continueToTrace = () => {
-    if (!imageUri) return;
-    navigation.navigate('Trace', traceParams());
+  const continueToTrace = (targetImageUri = imageUriRef.current ?? imageUri ?? '') => {
+    if (!targetImageUri) return;
+    navigation.navigate('Trace', traceParams(targetImageUri));
     try {
       posthog.capture('trace_started', { prompt_text: prompt });
     } catch {
@@ -422,7 +333,7 @@ export function InstantStudioScreen({ navigation }: Props) {
     }
   };
 
-  const openCameraGate = () => {
+  const openCameraGate = (targetImageUri = imageUriRef.current ?? imageUri ?? '') => {
     if (Platform.OS === 'web' || isPreviewDevice()) {
       setCameraSlip(true);
       return;
@@ -433,7 +344,7 @@ export function InstantStudioScreen({ navigation }: Props) {
         const readPermission = cameraApi.getPermissionsAsync ?? cameraApi.getCameraPermissionsAsync;
         const status = readPermission ? await readPermission() : { granted: false };
         if (status.granted) {
-          continueToTrace();
+          continueToTrace(targetImageUri);
           return;
         }
       } catch {
@@ -443,8 +354,8 @@ export function InstantStudioScreen({ navigation }: Props) {
     })();
   };
 
-  const openTrace = () => {
-    if (!imageUri) return;
+  const openTrace = (targetImageUri = imageUriRef.current ?? imageUri ?? '') => {
+    if (!targetImageUri) return;
     try {
       posthog.capture('trace_attempted', { is_premium: isPremium });
     } catch {
@@ -452,15 +363,15 @@ export function InstantStudioScreen({ navigation }: Props) {
     }
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
     if (isPremium) {
-      openCameraGate();
+      openCameraGate(targetImageUri);
       return;
     }
     if (Platform.OS === 'web') {
       void (async () => {
         const completed = await getTracesCompleted();
         setTracesCompleted(completed);
-        if (completed >= 2) openPaywall(completed);
-        else openCameraGate();
+        if (completed >= 2) openPaywall(completed, targetImageUri);
+        else openCameraGate(targetImageUri);
       })();
       return;
     }
@@ -487,15 +398,70 @@ export function InstantStudioScreen({ navigation }: Props) {
         // Keep the in-memory count if storage cannot be read.
       }
       if (premium) {
-        openCameraGate();
+        openCameraGate(targetImageUri);
         return;
       }
       if (completed >= 2) {
-        openPaywall(completed);
+        openPaywall(completed, targetImageUri);
         return;
       }
-      openCameraGate();
+      openCameraGate(targetImageUri);
     })();
+  };
+
+  const openPinterest = async () => {
+    if (!selection) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    setShowPasteBanner(false);
+    const query = encodeURIComponent(
+      `${selection.style} ${selection.subject} drawing reference`,
+    );
+    try {
+      await WebBrowser.openBrowserAsync(
+        `https://www.pinterest.com/search/pins/?q=${query}`,
+      );
+      setShowPasteBanner(true);
+    } catch (error) {
+      console.warn('Pinterest browser could not be opened.', error);
+      Alert.alert('Could not open Pinterest', 'Please try again.');
+    }
+  };
+
+  const openProThemePaywall = () => {
+    setThemeSheetVisible(false);
+    navigation.navigate('Paywall', {
+      title: 'ArtBlock Pro',
+      prompts: [],
+      mode: 'single',
+    });
+  };
+
+  const toggleTheme = (promptTheme: (typeof rouletteThemes)[number]) => {
+    setActiveThemeIds((current) =>
+      current.includes(promptTheme.id)
+        ? current.filter((themeId) => themeId !== promptTheme.id)
+        : [...current, promptTheme.id],
+    );
+  };
+
+  const pasteAndTrace = async () => {
+    const currentUri = imageUriRef.current;
+    if (currentUri) {
+      setShowPasteBanner(false);
+      openTrace(currentUri);
+      return;
+    }
+    const pasted = await handlePasteRef.current(true);
+    const pastedUri = imageUriRef.current;
+    if (pasted && pastedUri) {
+      setShowPasteBanner(false);
+      openTrace(pastedUri);
+      return;
+    }
+    await chooseFromGallery((uri) => {
+      setShowPasteBanner(false);
+      openTrace(uri);
+    });
   };
 
   const acceptCamera = async () => {
@@ -547,117 +513,172 @@ export function InstantStudioScreen({ navigation }: Props) {
         <>
           <View style={styles.header}>
             <Text style={styles.brand}>ArtBlock</Text>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Settings" onPress={() => navigation.navigate('Settings')}>
-              <Ionicons name="settings-outline" size={28} color={ink} />
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          <View style={styles.ribbon}>
-            <View style={styles.ribbonCopy}>
-              {idea.category ? (
-                <Text style={styles.ideaText} numberOfLines={2} ellipsizeMode="tail">
-                  <Text style={styles.ideaLabel}>IDEA • </Text>
-                  {ideaRibbonTitle(idea)}
-                </Text>
-              ) : (
-                <>
-                  <Text style={styles.ideaLabel}>IDEA</Text>
-                  <Text style={styles.ideaText} numberOfLines={1} ellipsizeMode="tail">
-                    {idea.title}
-                  </Text>
-                </>
-              )}
-            </View>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Roll" onPress={reroll} style={styles.roll}>
-              <Text style={styles.rollDice}>🎲</Text>
-              <Text style={styles.rollText}>Roll</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View
-            accessibilityLabel={imageUri ? prompt : 'Waiting for reference art...'}
-            style={[
-              styles.canvas,
-              imageUri ? styles.canvasImage : recentSketches.length > 0 ? styles.canvasWithRecent : styles.canvasEmpty,
-            ]}
-          >
-            {imageUri ? (
-              <Image accessibilityIgnoresInvertColors source={{ uri: imageUri }} style={styles.art} resizeMode="contain" />
-            ) : (
-              <View style={[styles.empty, recentSketches.length > 0 && styles.emptyWithRecent]}>
-                <Ionicons name="image-outline" size={44} color={muted} />
-                <Text style={styles.emptyText}>Waiting for reference art...</Text>
-              </View>
-            )}
-            {imageUri ? (
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Remove image" onPress={clearImage} style={styles.clear}>
-                <Ionicons name="close" size={20} color={card} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
-
-          <Text style={styles.hint}>Copy an image from anywhere, then return here to paste.</Text>
-          <View style={styles.pair}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Pinterest" onPress={searchPinterest} style={styles.side}>
-              <Ionicons name="search-outline" size={18} color={ink} />
-              <Text style={styles.sideText}>Pinterest</Text>
-            </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Photos" onPress={() => void chooseFromGallery()} style={styles.side}>
-              <Ionicons name="image-outline" size={18} color={ink} />
-              <Text style={styles.sideText}>Photos</Text>
-            </TouchableOpacity>
-          </View>
-          {imageUri ? (
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Start Camera Trace" onPress={() => void openTrace()} style={styles.primary}>
-              <Text style={styles.primaryText}>Start Camera Trace</Text>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Paste Image"
-              accessibilityState={{ disabled: pasting }}
-              disabled={pasting}
-              onPress={() => void handlePaste()}
-              style={styles.primary}
-            >
-              <Text style={styles.primaryText}>Paste Image</Text>
-            </TouchableOpacity>
-          )}
-
-          <View style={styles.recent}>
-            <View style={styles.recentHeader}>
-              <Text style={styles.recentTitle}>Recent Sketches</Text>
+            <View style={styles.headerActions}>
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityLabel="See all sketches"
-                onPress={() => navigation.navigate('Sketchbook')}
+                accessibilityLabel="Themes"
+                onPress={() => setThemeSheetVisible(true)}
+                style={styles.headerButton}
               >
-                <Text style={styles.seeAll}>See All &gt;</Text>
+                <Ionicons
+                  name="options-outline"
+                  size={theme.typography.body.fontSize}
+                  color={theme.colors.inkPrimary}
+                />
+                <Text style={styles.headerButtonText}>Themes</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Settings"
+                onPress={() => navigation.navigate('Settings')}
+                style={styles.settingsButton}
+              >
+                <Ionicons
+                  name="settings-outline"
+                  size={theme.typography.section.fontSize}
+                  color={theme.colors.inkPrimary}
+                />
               </TouchableOpacity>
             </View>
-            {recentReady && !recentFailed && recentSketches.length === 0 ? (
-              <Text style={styles.recentEmpty}>Your completed sketches will appear here.</Text>
-            ) : null}
-            {recentSketches.length > 0 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.recentRow}
-              >
-                {recentSketches.map((sketch) => (
-                  <RecentSketchCard
-                    key={sketch.id}
-                    sketch={sketch}
-                    onPress={() => navigation.navigate('Reveal', revealParamsForSketch(sketch))}
-                  />
-                ))}
-              </ScrollView>
-            ) : null}
           </View>
+
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+          >
+            <IdeaRoulette
+              activeThemes={activeThemes}
+              onSelectionChange={handleSelectionChange}
+            />
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={imageUri ? 'Start Camera Trace' : 'Find Reference on Pinterest'}
+              accessibilityState={{ disabled: !imageUri && !selection }}
+              disabled={!imageUri && !selection}
+              onPress={() => (imageUri ? openTrace() : void openPinterest())}
+              style={[styles.primary, !imageUri && !selection && styles.primaryDisabled]}
+            >
+              <Ionicons
+                name={imageUri ? 'scan-outline' : 'search-outline'}
+                size={theme.typography.body.fontSize}
+                color={theme.colors.surface}
+              />
+              <Text style={styles.primaryText}>
+                {imageUri ? 'Start Camera Trace' : 'Find Reference on Pinterest'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Import from Photos"
+              onPress={() => void chooseFromGallery()}
+              style={styles.secondaryAction}
+            >
+              <Ionicons
+                name="image-outline"
+                size={theme.typography.body.fontSize}
+                color={theme.colors.inkPrimary}
+              />
+              <Text style={styles.secondaryActionText}>Import from Photos</Text>
+            </TouchableOpacity>
+
+            <View
+              accessibilityLabel={imageUri ? prompt : 'Waiting for reference art...'}
+              style={[
+                styles.canvas,
+                imageUri ? styles.canvasImage : recentSketches.length > 0 ? styles.canvasWithRecent : styles.canvasEmpty,
+              ]}
+            >
+              {imageUri ? (
+                <Image accessibilityIgnoresInvertColors source={{ uri: imageUri }} style={styles.art} resizeMode="contain" />
+              ) : (
+                <View style={[styles.empty, recentSketches.length > 0 && styles.emptyWithRecent]}>
+                  <Ionicons
+                    name="image-outline"
+                    size={theme.typography.display.fontSize}
+                    color={theme.colors.inkSecondary}
+                  />
+                  <Text style={styles.emptyText}>Your reference preview will appear here.</Text>
+                </View>
+              )}
+            </View>
+            {imageUri ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Remove reference image"
+                onPress={clearImage}
+                style={styles.removeReference}
+              >
+                <Text style={styles.removeReferenceText}>Remove reference</Text>
+              </TouchableOpacity>
+            ) : null}
+
+            <View style={styles.recent}>
+              <View style={styles.recentHeader}>
+                <Text style={styles.recentTitle}>Recent Sketches</Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="See all sketches"
+                  onPress={() => navigation.navigate('Sketchbook')}
+                >
+                  <Text style={styles.seeAll}>See All &gt;</Text>
+                </TouchableOpacity>
+              </View>
+              {recentReady && !recentFailed && recentSketches.length === 0 ? (
+                <Text style={styles.recentEmpty}>Your completed sketches will appear here.</Text>
+              ) : null}
+              {recentSketches.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.recentRow}
+                >
+                  {recentSketches.map((sketch) => (
+                    <RecentSketchCard
+                      key={sketch.id}
+                      sketch={sketch}
+                      onPress={() => navigation.navigate('Reveal', revealParamsForSketch(sketch))}
+                    />
+                  ))}
+                </ScrollView>
+              ) : null}
+            </View>
           </ScrollView>
+          {showPasteBanner ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Paste and Trace"
+              accessibilityState={{ disabled: pasting }}
+              disabled={pasting}
+              onPress={() => void pasteAndTrace()}
+              style={styles.pasteBanner}
+            >
+              <Ionicons
+                name="clipboard-outline"
+                size={theme.typography.body.fontSize}
+                color={theme.colors.accent}
+              />
+              <Text style={styles.pasteBannerText}>
+                {pasting ? 'Getting reference…' : 'Paste & Trace'}
+              </Text>
+              <Ionicons
+                name="arrow-forward"
+                size={theme.typography.body.fontSize}
+                color={theme.colors.accent}
+              />
+            </TouchableOpacity>
+          ) : null}
         </>
       )}
+      <ThemeFilterSheet
+        visible={themeSheetVisible}
+        activeThemeIds={activeThemeIds}
+        isPremium={isPremium}
+        onDismiss={() => setThemeSheetVisible(false)}
+        onToggle={toggleTheme}
+        onProThemePress={openProThemePaywall}
+      />
     </View>
   );
 }
@@ -672,82 +693,92 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: 40,
+    gap: theme.spacing.xl,
+    paddingBottom: theme.spacing.xl,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: theme.spacing.xl,
   },
   brand: {
-    fontFamily: fonts.headingBold,
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.5,
-    color: ink,
+    ...theme.typography.display,
+    color: theme.colors.inkPrimary,
   },
-  ribbon: {
-    height: 64,
-    backgroundColor: card,
-    borderRadius: 16,
-    paddingHorizontal: 16,
+  headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-    ...premiumShadow,
+    gap: theme.spacing.sm,
   },
-  ribbonCopy: {
-    flex: 1,
-    marginRight: 10,
-  },
-  ideaLabel: {
-    fontFamily: fonts.headingBold,
-    fontSize: 10,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    color: muted,
-    letterSpacing: 1,
-  },
-  ideaText: {
-    fontFamily: fonts.headingBold,
-    fontSize: 15,
-    fontWeight: '700',
-    color: ink,
-  },
-  roll: {
+  headerButton: {
+    minHeight: 40,
+    paddingHorizontal: theme.spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    backgroundColor: secondary,
-    borderRadius: 16,
-    gap: 4,
+    gap: theme.spacing.xs,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.surface,
   },
-  rollDice: {
-    fontSize: 13,
+  headerButtonText: {
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
   },
-  rollText: {
-    fontFamily: fonts.bodyMedium,
-    fontSize: 13,
-    fontWeight: '600',
-    color: ink,
+  settingsButton: {
+    width: theme.spacing.xl,
+    height: theme.spacing.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primary: {
+    minHeight: 56,
+    paddingHorizontal: theme.spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: theme.spacing.sm,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.accent,
+  },
+  primaryDisabled: {
+    backgroundColor: theme.colors.inkSecondary,
+  },
+  primaryText: {
+    ...theme.typography.section,
+    color: theme.colors.surface,
+  },
+  secondaryAction: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: theme.spacing.sm,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.surface,
+  },
+  secondaryActionText: {
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
   },
   canvas: {
     width: '100%',
     alignSelf: 'center',
-    backgroundColor: card,
-    borderRadius: 16,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.card,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
     overflow: 'hidden',
-    marginBottom: 16,
-    ...premiumShadow,
+    ...theme.shadows.studioCard,
   },
   canvasImage: {
     height: 340,
   },
   canvasEmpty: {
-    minHeight: 260,
+    minHeight: 180,
   },
   canvasWithRecent: {
     minHeight: 180,
@@ -755,81 +786,55 @@ const styles = StyleSheet.create({
   empty: {
     flex: 1,
     minHeight: 180,
-    borderWidth: 1.5,
-    borderColor: inactive,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
     borderStyle: 'dashed',
-    borderRadius: 16,
+    borderRadius: theme.radius.card,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: theme.spacing.md,
   },
   emptyWithRecent: {
     minHeight: 180,
   },
   emptyText: {
-    marginTop: 8,
-    fontFamily: fonts.body,
-    fontSize: 14,
-    color: muted,
+    marginTop: theme.spacing.sm,
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
+    textAlign: 'center',
   },
   art: {
     width: '100%',
     height: '100%',
   },
-  clear: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-    zIndex: 10,
-    backgroundColor: 'rgba(0,0,0,0.40)',
-    borderRadius: 14,
-    padding: 4,
+  removeReference: {
+    alignSelf: 'flex-end',
+    paddingVertical: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.sm,
   },
-  hint: {
-    fontFamily: fonts.body,
-    fontSize: 12,
-    color: muted,
-    textAlign: 'center',
-    marginBottom: 10,
+  removeReferenceText: {
+    ...theme.typography.caption,
+    color: theme.colors.inkSecondary,
   },
-  pair: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 12,
-  },
-  side: {
-    flex: 1,
-    height: 46,
-    borderRadius: 23,
-    borderWidth: 1.5,
-    borderColor: inactive,
-    backgroundColor: card,
+  pasteBanner: {
+    minHeight: 48,
+    marginTop: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderColor: theme.colors.accent,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.accentSoft,
   },
-  sideText: {
-    fontFamily: fonts.headingBold,
-    fontSize: 15,
-    color: ink,
-  },
-  primary: {
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: hero,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-  },
-  primaryText: {
-    fontFamily: fonts.headingBold,
-    fontSize: 17,
-    fontWeight: '700',
-    color: card,
+  pasteBannerText: {
+    ...theme.typography.bodyStrong,
+    color: theme.colors.accent,
   },
   recent: {
     flexShrink: 0,
-    marginTop: 20,
+    gap: theme.spacing.md,
   },
   recentHeader: {
     flexDirection: 'row',
@@ -837,26 +842,21 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   recentTitle: {
-    fontFamily: fonts.headingBold,
-    fontSize: 17,
-    color: ink,
+    ...theme.typography.section,
+    color: theme.colors.inkPrimary,
   },
   seeAll: {
-    fontFamily: fonts.headingBold,
-    fontSize: 14,
-    color: hero,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.accent,
   },
   recentEmpty: {
-    marginTop: 12,
-    fontFamily: fonts.body,
-    fontSize: 14,
-    lineHeight: 20,
-    color: muted,
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
   },
   recentRow: {
-    gap: 12,
-    paddingTop: 12,
-    paddingBottom: 2,
+    gap: theme.spacing.md,
+    paddingTop: theme.spacing.md,
+    paddingBottom: theme.spacing.xs,
   },
   recentCard: {
     width: 108,
@@ -864,35 +864,29 @@ const styles = StyleSheet.create({
   recentThumb: {
     width: 108,
     aspectRatio: 3 / 4,
-    borderRadius: layout.cardRadius,
+    borderRadius: theme.radius.card,
     borderWidth: 1,
-    borderColor: colors.stroke,
-    backgroundColor: card,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
   recentMissing: {
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 16,
-    color: muted,
+    ...theme.typography.caption,
+    color: theme.colors.inkSecondary,
     textAlign: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: theme.spacing.sm,
   },
   recentDate: {
-    marginTop: 8,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 16,
-    color: muted,
+    marginTop: theme.spacing.sm,
+    ...theme.typography.caption,
+    color: theme.colors.inkSecondary,
   },
   recentDuration: {
-    marginTop: 2,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 16,
-    color: muted,
+    marginTop: theme.spacing.xs,
+    ...theme.typography.caption,
+    color: theme.colors.inkSecondary,
   },
   slipLayer: {
     flex: 1,
@@ -902,16 +896,14 @@ const styles = StyleSheet.create({
   slipCard: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: card,
-    borderRadius: 24,
-    padding: 24,
-    gap: 20,
-    ...premiumShadow,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.card,
+    padding: theme.spacing.xl,
+    gap: theme.spacing.lg,
+    ...theme.shadows.studioCard,
   },
   slipText: {
-    fontFamily: fonts.body,
-    fontSize: 16,
-    lineHeight: 22,
-    color: ink,
+    ...theme.typography.body,
+    color: theme.colors.inkPrimary,
   },
 });

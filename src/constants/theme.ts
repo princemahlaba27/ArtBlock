@@ -27,11 +27,27 @@ export const radius = {
 } as const;
 
 export const typography = {
-  display: { fontSize: 28, fontWeight: '700' },
-  title: { fontSize: 24, fontWeight: '700' },
-  section: { fontSize: 18, fontWeight: '600' },
-  body: { fontSize: 16 },
-  caption: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase' },
+  display: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 28, fontWeight: '700' },
+  title: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 24, fontWeight: '700' },
+  section: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 18, fontWeight: '600' },
+  body: { fontFamily: 'Inter_400Regular', fontSize: 16 },
+  bodyStrong: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 16, fontWeight: '700' },
+  caption: {
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+} as const;
+
+export const shadows = {
+  studioCard: {
+    shadowColor: colors.inkPrimary,
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
 } as const;
 
 export const theme = {
@@ -39,4 +55,5 @@ export const theme = {
   spacing,
   radius,
   typography,
+  shadows,
 } as const;
