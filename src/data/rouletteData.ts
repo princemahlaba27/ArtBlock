@@ -1,4 +1,4 @@
-import { colors } from '../theme/colors';
+import { theme } from '../constants/theme';
 
 export type LineMode = 'normal' | 'ink' | 'neon';
 
@@ -22,9 +22,9 @@ export const lineModes: { id: LineMode; label: string }[] = [
 ];
 
 export function strokeForMode(mode: LineMode): string {
-  if (mode === 'ink') return '#000000';
-  if (mode === 'neon') return colors.neon;
-  return colors.ink;
+  if (mode === 'ink') return theme.colors.inkPrimary;
+  if (mode === 'neon') return theme.colors.accent;
+  return theme.colors.inkPrimary;
 }
 
 function paint(paths: string, stroke: string): string {

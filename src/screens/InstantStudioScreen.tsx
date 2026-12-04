@@ -15,16 +15,8 @@ import { ThemeFilterSheet } from '../components/ThemeFilterSheet';
 import { theme } from '../constants/theme';
 import { rouletteThemes, type RouletteThemeId } from '../data/roulettePrompts';
 import type { RevealParams, RootStackParamList } from '../navigation/types';
-import { isPreviewDevice } from '../runtime/previewDevice';
 import { getTracesCompleted, grantPremium, isPremium as readLocalPremium } from '../storage/preferences';
 import { formatDuration, listSketches, persistImportedImage, type SketchRecord } from '../storage/sketchbook';
-
-type CameraPermissionApi = {
-  getPermissionsAsync?: () => Promise<{ granted: boolean }>;
-  getCameraPermissionsAsync?: () => Promise<{ granted: boolean }>;
-  requestPermissionsAsync?: () => Promise<{ granted: boolean }>;
-  requestCameraPermissionsAsync?: () => Promise<{ granted: boolean }>;
-};
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Studio'>;
 
@@ -94,11 +86,6 @@ function RecentSketchCard({ sketch, onPress }: { sketch: SketchRecord; onPress: 
   );
 }
 
-async function loadCameraPermissions(): Promise<CameraPermissionApi> {
-  const camera = await import('expo-camera');
-  return camera.Camera as CameraPermissionApi;
-}
-
 function alertNoImage() {
   try {
     Alert.alert("No image found. Tap 'Import from Photos' to choose a reference.");
@@ -140,7 +127,6 @@ export function InstantStudioScreen({ navigation }: Props) {
   const [selection, setSelection] = useState<{ style: string; subject: string } | null>(null);
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
-  const [cameraSlip, setCameraSlip] = useState(false);
   const [themeSheetVisible, setThemeSheetVisible] = useState(false);
   const [showPasteBanner, setShowPasteBanner] = useState(false);
   const [isPremium, setIsPremium] = useState(false);
@@ -334,24 +320,7 @@ export function InstantStudioScreen({ navigation }: Props) {
   };
 
   const openCameraGate = (targetImageUri = imageUriRef.current ?? imageUri ?? '') => {
-    if (Platform.OS === 'web' || isPreviewDevice()) {
-      setCameraSlip(true);
-      return;
-    }
-    void (async () => {
-      try {
-        const cameraApi = await loadCameraPermissions();
-        const readPermission = cameraApi.getPermissionsAsync ?? cameraApi.getCameraPermissionsAsync;
-        const status = readPermission ? await readPermission() : { granted: false };
-        if (status.granted) {
-          continueToTrace(targetImageUri);
-          return;
-        }
-      } catch {
-        // Show the slip when the permission read cannot run.
-      }
-      setCameraSlip(true);
-    })();
+    continueToTrace(targetImageUri);
   };
 
   const openTrace = (targetImageUri = imageUriRef.current ?? imageUri ?? '') => {
@@ -464,28 +433,6 @@ export function InstantStudioScreen({ navigation }: Props) {
     });
   };
 
-  const acceptCamera = async () => {
-    if (Platform.OS === 'web' || isPreviewDevice()) {
-      setCameraSlip(false);
-      continueToTrace();
-      return;
-    }
-    try {
-      const cameraApi = await loadCameraPermissions();
-      const requestPermission = cameraApi.requestPermissionsAsync ?? cameraApi.requestCameraPermissionsAsync;
-      const status = requestPermission ? await requestPermission() : { granted: false };
-      if (!status.granted) {
-        setCameraSlip(false);
-        return;
-      }
-    } catch {
-      setCameraSlip(false);
-      return;
-    }
-    setCameraSlip(false);
-    continueToTrace();
-  };
-
   const clearImage = () => {
     imageUriRef.current = null;
     setImageUri(null);
@@ -493,24 +440,7 @@ export function InstantStudioScreen({ navigation }: Props) {
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-      {cameraSlip ? (
-        <TouchableOpacity
-          accessibilityLabel="Close camera prompt"
-          activeOpacity={1}
-          onPress={() => setCameraSlip(false)}
-          style={styles.slipLayer}
-        >
-          <TouchableOpacity activeOpacity={1} onPress={() => undefined} style={styles.slipCard}>
-            <Text style={styles.slipText}>
-              We need your camera to project lines onto your paper. We never record you.
-            </Text>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Accept" onPress={() => void acceptCamera()} style={styles.primary}>
-              <Text style={styles.primaryText}>Accept</Text>
-            </TouchableOpacity>
-          </TouchableOpacity>
-        </TouchableOpacity>
-      ) : (
-        <>
+      <>
           <View style={styles.header}>
             <Text style={styles.brand}>ArtBlock</Text>
             <View style={styles.headerActions}>
@@ -669,8 +599,7 @@ export function InstantStudioScreen({ navigation }: Props) {
               />
             </TouchableOpacity>
           ) : null}
-        </>
-      )}
+      </>
       <ThemeFilterSheet
         visible={themeSheetVisible}
         activeThemeIds={activeThemeIds}
@@ -887,23 +816,5 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.xs,
     ...theme.typography.caption,
     color: theme.colors.inkSecondary,
-  },
-  slipLayer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  slipCard: {
-    width: '100%',
-    maxWidth: 360,
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.card,
-    padding: theme.spacing.xl,
-    gap: theme.spacing.lg,
-    ...theme.shadows.studioCard,
-  },
-  slipText: {
-    ...theme.typography.body,
-    color: theme.colors.inkPrimary,
   },
 });

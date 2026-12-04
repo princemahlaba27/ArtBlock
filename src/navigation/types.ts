@@ -37,6 +37,7 @@ export type RootStackParamList = {
   Canvas: DeckParams;
   Paywall: PaywallParams;
   Trace: DeckParams;
+  ScreenTrace: DeckParams;
   Reveal: RevealParams;
   Sketchbook: undefined;
 };

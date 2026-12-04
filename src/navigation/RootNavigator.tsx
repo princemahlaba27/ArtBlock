@@ -17,6 +17,7 @@ import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { PaywallScreen } from '../screens/PaywallScreen';
 import { SketchRevealScreen } from '../screens/SketchRevealScreen';
 import { InstantStudioScreen } from '../screens/InstantStudioScreen';
+import { ScreenTraceScreen } from '../screens/ScreenTraceScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { colors, fonts } from '../theme/colors';
 
@@ -43,6 +44,7 @@ const routeNames: (keyof RootStackParamList)[] = [
   'Canvas',
   'Paywall',
   'Trace',
+  'ScreenTrace',
   'Reveal',
   'Sketchbook',
 ];
@@ -122,6 +124,11 @@ export default function RootNavigator() {
         <Stack.Screen
           name="Trace"
           component={ARCameraTraceScreen}
+          options={{ headerShown: false, animation: 'fade' }}
+        />
+        <Stack.Screen
+          name="ScreenTrace"
+          component={ScreenTraceScreen}
           options={{ headerShown: false, animation: 'fade' }}
         />
         <Stack.Screen

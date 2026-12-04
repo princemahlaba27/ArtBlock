@@ -10,6 +10,7 @@ export const colors = {
   hudDark: 'rgba(20, 20, 19, 0.88)',
   proGold: '#F59E0B',
   success: '#16A34A',
+  transparent: 'transparent',
 } as const;
 
 export const spacing = {
