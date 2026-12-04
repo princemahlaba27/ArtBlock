@@ -1,6 +1,6 @@
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { buttonShadow, colors, fonts, layout, shadow } from '../theme/colors';
+import { theme } from '../constants/theme';
 
 type Props = {
   visible: boolean;
@@ -44,54 +44,45 @@ export function PermissionPrimer({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(28, 28, 30, 0.45)',
+    backgroundColor: theme.colors.hudDark,
     justifyContent: 'flex-end',
-    padding: 16,
+    padding: theme.spacing.lg,
   },
   card: {
-    backgroundColor: colors.card,
-    borderRadius: layout.cardRadius,
-    padding: 20,
-    ...shadow,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.card,
+    padding: theme.spacing.lg,
+    gap: theme.spacing.md,
+    ...theme.shadows.studioCard,
   },
   title: {
-    fontFamily: fonts.heading,
-    fontSize: 22,
-    lineHeight: 28,
-    letterSpacing: -0.4,
-    color: colors.ink,
+    ...theme.typography.title,
+    color: theme.colors.inkPrimary,
   },
   body: {
-    marginTop: 10,
-    fontFamily: fonts.body,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.muted,
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
   },
   primary: {
-    marginTop: 20,
-    height: layout.pillHeight,
-    borderRadius: layout.pillRadius,
-    backgroundColor: colors.brand,
+    marginTop: theme.spacing.sm,
+    minHeight: theme.spacing.xl * 2,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
-    ...buttonShadow,
   },
   primaryText: {
-    color: colors.white,
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
   },
   link: {
-    marginTop: 8,
-    height: 44,
+    minHeight: theme.spacing.xl + theme.spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
   },
   linkText: {
-    color: colors.brand,
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.accent,
   },
   pressed: {
     transform: [{ scale: 0.97 }],

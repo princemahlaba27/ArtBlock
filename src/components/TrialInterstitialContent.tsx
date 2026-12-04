@@ -1,45 +1,22 @@
-import { useEffect, useRef } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { theme } from '../constants/theme';
 
 type Props = {
   onContinue: () => void;
   onSkip?: () => void;
+  annualRenewalPrice?: string;
 };
 
-export function TrialInterstitialContent({ onContinue, onSkip }: Props) {
-  const enabled = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    Animated.timing(enabled, {
-      toValue: 1,
-      duration: 500,
-      useNativeDriver: false,
-    }).start();
-  }, [enabled]);
-
-  const trackColor = enabled.interpolate({
-    inputRange: [0, 1],
-    outputRange: [theme.colors.border, theme.colors.accent],
-  });
-  const thumbPosition = enabled.interpolate({
-    inputRange: [0, 1],
-    outputRange: [theme.spacing.xs, theme.spacing.xl],
-  });
-
+export function TrialInterstitialContent({ onContinue, onSkip, annualRenewalPrice }: Props) {
   return (
     <View style={styles.card}>
-      <View style={styles.statusRow}>
-        <Animated.View style={[styles.toggle, { backgroundColor: trackColor }]}>
-          <Animated.View style={[styles.thumb, { transform: [{ translateX: thumbPosition }] }]} />
-        </Animated.View>
-        <Text style={styles.status}>3 days free trial is enabled!</Text>
-      </View>
+      <TrialIncludedBadge />
       <Text style={styles.info}>
-        The annual plan may include a 3-day trial for eligible accounts. You’ll see the offer and renewal
-        price before confirming. The weekly plan has no free trial.
+        The annual offer includes a 3-day trial for eligible accounts. The plan price and terms are
+        shown before you confirm. Weekly is billed immediately and has no trial.
       </Text>
+      <TrialTimeline annualRenewalPrice={annualRenewalPrice} />
       <Pressable accessibilityRole="button" onPress={onContinue} style={styles.primary}>
         <Text style={styles.primaryText}>Continue to plans</Text>
       </Pressable>
@@ -52,42 +29,128 @@ export function TrialInterstitialContent({ onContinue, onSkip }: Props) {
   );
 }
 
+export function TrialIncludedBadge() {
+  return (
+    <View style={styles.trialBadge} accessibilityRole="text">
+      <Text style={styles.checkmark}>✓</Text>
+      <Text style={styles.badgeText}>3-Day Free Trial Included</Text>
+    </View>
+  );
+}
+
+export function TrialTimeline({ annualRenewalPrice }: { annualRenewalPrice?: string }) {
+  const renewalPrice = annualRenewalPrice ?? 'the annual price shown before confirmation';
+  return (
+    <View style={styles.timeline}>
+      <TimelineStep number="1" title="Today" detail="Free access" />
+      <TimelineStep
+        number="2"
+        title="Before trial ends"
+        detail="Cancel anytime in Settings"
+      />
+      <TimelineStep
+        number="3"
+        title="After 3 days"
+        detail="Auto-renews at"
+        price={renewalPrice}
+      />
+    </View>
+  );
+}
+
+function TimelineStep({
+  number,
+  title,
+  detail,
+  price,
+}: {
+  number: string;
+  title: string;
+  detail: string;
+  price?: string;
+}) {
+  return (
+    <View style={styles.timelineRow}>
+      <View style={styles.stepMarker}>
+        <Text style={styles.stepNumber}>{number}</Text>
+      </View>
+      <View style={styles.stepCopy}>
+        <Text style={styles.stepTitle}>{title}</Text>
+        <Text style={styles.stepDetail}>{detail}</Text>
+        {price ? <Text style={styles.stepPrice}>{price}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 420,
     padding: theme.spacing.xl,
-    gap: theme.spacing.xl,
+    gap: theme.spacing.lg,
     borderRadius: theme.radius.card,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
   },
-  statusRow: {
+  trialBadge: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.md,
-  },
-  toggle: {
-    width: theme.spacing.xl * 2,
-    height: theme.spacing.xl + theme.spacing.xs,
-    justifyContent: 'center',
+    gap: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
     borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.accentSoft,
   },
-  thumb: {
-    width: theme.spacing.lg,
-    height: theme.spacing.lg,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.colors.surface,
+  checkmark: {
+    ...theme.typography.bodyStrong,
+    color: theme.colors.success,
   },
-  status: {
-    flex: 1,
-    ...theme.typography.section,
+  badgeText: {
+    ...theme.typography.bodyStrong,
     color: theme.colors.inkPrimary,
   },
   info: {
     ...theme.typography.body,
     color: theme.colors.inkSecondary,
+  },
+  timeline: {
+    gap: theme.spacing.md,
+  },
+  timelineRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: theme.spacing.md,
+  },
+  stepMarker: {
+    width: theme.spacing.xl,
+    height: theme.spacing.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.surfaceMuted,
+  },
+  stepNumber: {
+    ...theme.typography.caption,
+    color: theme.colors.inkSecondary,
+  },
+  stepCopy: {
+    flex: 1,
+    gap: theme.spacing.xs,
+  },
+  stepTitle: {
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
+  },
+  stepDetail: {
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
+  },
+  stepPrice: {
+    ...theme.typography.section,
+    color: theme.colors.inkPrimary,
   },
   primary: {
     minHeight: theme.spacing.xl * 2,

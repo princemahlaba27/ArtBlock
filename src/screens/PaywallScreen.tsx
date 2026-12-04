@@ -3,7 +3,7 @@ import { useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { usePostHog } from 'posthog-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import type { PurchasesPackage } from 'react-native-purchases';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,16 +17,14 @@ import {
 } from '../billing/products';
 import { PRIVACY_URL, TERMS_URL } from '../constants/Legal';
 import { PermissionPrimer } from '../components/PermissionPrimer';
+import { TrialIncludedBadge, TrialTimeline } from '../components/TrialInterstitialContent';
+import { theme } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
-import { askNotificationPermission, scheduleReminder } from '../permissions/reminders';
 import { isPreviewDevice } from '../runtime/previewDevice';
 import { getTracesCompleted, grantPremium, markPaywallPassed } from '../storage/preferences';
-import { colors, fonts, layout, shadow } from '../theme/colors';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Paywall'>;
 type PlanId = 'weekly' | 'annual';
-
-const TRIAL_REMINDER_SECONDS = 24 * 60 * 60;
 
 function purchaseWasCancelled(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -62,8 +60,6 @@ export function PaywallScreen({ navigation, route }: Props) {
   const paywallViewed = useRef(false);
   const [permission, requestPermission] = useCameraPermissions();
   const [plan, setPlan] = useState<PlanId>('annual');
-  const [remind, setRemind] = useState(false);
-  const [primer, setPrimer] = useState(false);
   const [cameraPrimer, setCameraPrimer] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [purchasing, setPurchasing] = useState(false);
@@ -105,7 +101,10 @@ export function PaywallScreen({ navigation, route }: Props) {
       setAnnualPackage(findPackage(PACKAGE_ANNUAL, PROD_ID_ANNUAL));
       setWeeklyPackage(findPackage(PACKAGE_WEEKLY, PROD_ID_WEEKLY));
       setLifetimePackage(findPackage(PACKAGE_LIFETIME, PROD_ID_LIFETIME));
-    })().catch(() => undefined);
+    })().catch((cause: unknown) => {
+      console.warn('Paywall plan prices could not be loaded.', cause);
+      if (active) setNotice('Plan prices could not be loaded. Please try again later.');
+    });
     return () => {
       active = false;
     };
@@ -141,33 +140,6 @@ export function PaywallScreen({ navigation, route }: Props) {
       return;
     }
     setCameraPrimer(true);
-  };
-
-  const onRemind = (next: boolean) => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-    if (!next) {
-      setRemind(false);
-      setNotice(null);
-      return;
-    }
-    setPrimer(true);
-  };
-
-  const confirmReminder = async () => {
-    setPrimer(false);
-    const granted = await askNotificationPermission();
-    if (!granted) {
-      setRemind(false);
-      setNotice('Reminders stay off until you allow them.');
-      return;
-    }
-    await scheduleReminder({
-      seconds: TRIAL_REMINDER_SECONDS,
-      title: 'Your free trial ends soon',
-      body: 'Your ArtBlock trial finishes in 2 days. You can cancel anytime.',
-    });
-    setRemind(true);
-    setNotice('We’ll remind you 2 days before the trial ends.');
   };
 
   const purchasePlan = async () => {
@@ -287,17 +259,23 @@ export function PaywallScreen({ navigation, route }: Props) {
   const choose = (next: PlanId) => {
     void Haptics.selectionAsync().catch(() => undefined);
     setPlan(next);
-    if (next === 'weekly') {
-      setRemind(false);
-    }
   };
+
+  const annualPrice = annualPackage ? `${annualPackage.product.priceString} / year` : 'Loading annual price…';
+  const weeklyPrice = weeklyPackage
+    ? `${weeklyPackage.product.priceString} / week`
+    : 'Loading weekly price…';
+  const selectedPackage = plan === 'weekly' ? weeklyPackage : annualPackage;
 
   return (
     <View style={styles.screen}>
       <ScrollView
         bounces={false}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 12 }]}
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingTop: insets.top + theme.spacing.md, paddingBottom: insets.bottom + theme.spacing.xl },
+        ]}
       >
       {!route.params.hard ? (
         <Pressable
@@ -326,9 +304,13 @@ export function PaywallScreen({ navigation, route }: Props) {
         <View style={styles.badge}>
           <Text style={styles.badgeText}>Most Popular</Text>
         </View>
+        <TrialIncludedBadge />
         <Text style={styles.cardTitle}>Annual</Text>
-        <Text style={styles.price}>{annualPackage?.product.priceString ?? 'Loading price…'}</Text>
-        <Text style={styles.cardMeta}>3-day free trial, then billed annually</Text>
+        <Text style={styles.cardMeta}>Available to eligible accounts.</Text>
+        <Text style={styles.price} numberOfLines={1} adjustsFontSizeToFit>{annualPrice}</Text>
+        <TrialTimeline
+          annualRenewalPrice={annualPackage ? `${annualPackage.product.priceString} / year` : undefined}
+        />
       </Pressable>
 
       <Pressable
@@ -338,45 +320,31 @@ export function PaywallScreen({ navigation, route }: Props) {
         style={[styles.card, plan === 'weekly' && styles.cardOn]}
       >
         <Text style={styles.cardTitle}>Weekly</Text>
-        <Text style={styles.price}>{weeklyPackage?.product.priceString ?? 'Loading price…'}</Text>
+        <Text style={styles.price} numberOfLines={1} adjustsFontSizeToFit>{weeklyPrice}</Text>
         <Text style={styles.cardMeta}>Billed immediately. No free trial.</Text>
       </Pressable>
 
-      {plan === 'annual' ? (
-        <View style={styles.remindRow}>
-          <View style={styles.remindCopy}>
-            <Text style={styles.remindTitle}>Remind me before it ends</Text>
-            <Text style={styles.remindBody}>
-              We’ll send an alert 48 hours before your trial finishes so you’re always in control.
-              No hidden charges. Cancel anytime with a tap.
-            </Text>
-          </View>
-          <Switch
-            value={remind}
-            onValueChange={onRemind}
-            trackColor={{ false: '#D1D1D6', true: colors.brand }}
-            thumbColor={colors.white}
-            accessibilityLabel="Remind me before the trial ends"
-          />
-        </View>
-      ) : null}
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
       <View style={styles.spacer} />
       <Pressable
         accessibilityRole="button"
-        disabled={purchasing}
+        disabled={purchasing || !selectedPackage}
         onPress={() => {
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
           void purchasePlan();
         }}
-        style={({ pressed }) => [styles.primary, purchasing && styles.disabled, pressed && !purchasing && styles.pressed]}
+        style={({ pressed }) => [
+          styles.primary,
+          (purchasing || !selectedPackage) && styles.disabled,
+          pressed && !purchasing && selectedPackage && styles.pressed,
+        ]}
       >
         <Text style={styles.primaryText}>
           {purchasing
             ? 'Working…'
             : plan === 'annual'
-              ? 'Start 3-day free trial'
+              ? 'Continue with Annual'
               : 'Subscribe weekly'}
         </Text>
       </Pressable>
@@ -397,17 +365,6 @@ export function PaywallScreen({ navigation, route }: Props) {
       </View>
       <Text style={styles.secure}>Secure checkout. Cancel anytime.</Text>
 
-      <PermissionPrimer
-        visible={primer}
-        title="A reminder before it renews"
-        body="Get a note 2 days before your free trial ends. This stays on your phone."
-        confirmLabel="Allow reminders"
-        onConfirm={() => void confirmReminder()}
-        onDismiss={() => {
-          setPrimer(false);
-          setRemind(false);
-        }}
-      />
       <PermissionPrimer
         visible={cameraPrimer}
         title="Line art on your paper"
@@ -470,158 +427,104 @@ export function PaywallScreen({ navigation, route }: Props) {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.paywall,
+    backgroundColor: theme.colors.inkPrimary,
   },
   scroll: {
     flexGrow: 1,
-    paddingBottom: 40,
-    paddingHorizontal: 20,
+    paddingBottom: theme.spacing.xl,
+    paddingHorizontal: theme.spacing.lg,
+    gap: theme.spacing.xl,
   },
   legalRow: {
-    marginTop: 12,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 16,
+    gap: theme.spacing.md,
   },
   legalText: {
-    fontFamily: fonts.body,
-    fontSize: 12,
-    color: '#8E8E93',
+    ...theme.typography.caption,
+    color: theme.colors.surfaceMuted,
     textDecorationLine: 'underline',
   },
   close: {
     alignSelf: 'flex-start',
-    paddingVertical: 6,
+    paddingVertical: theme.spacing.sm,
   },
   closeText: {
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
-    color: colors.white,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.surface,
   },
   kicker: {
-    marginTop: 8,
-    fontFamily: fonts.bodyMedium,
-    fontSize: 13,
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-    color: colors.brand,
+    ...theme.typography.caption,
+    color: theme.colors.accent,
   },
   title: {
-    marginTop: 8,
-    fontFamily: fonts.heading,
-    fontSize: 30,
-    lineHeight: 36,
-    letterSpacing: -0.6,
-    color: colors.white,
+    ...theme.typography.display,
+    color: theme.colors.surface,
   },
   support: {
-    marginTop: 8,
-    marginBottom: 18,
-    fontFamily: fonts.body,
-    fontSize: 15,
-    lineHeight: 22,
-    color: '#C7C7CC',
+    ...theme.typography.body,
+    color: theme.colors.surfaceMuted,
   },
   card: {
-    backgroundColor: colors.card,
-    borderRadius: layout.cardRadius,
-    borderWidth: 2,
-    borderColor: colors.card,
-    padding: 18,
-    marginBottom: 12,
-    ...shadow,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.card,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    padding: theme.spacing.lg,
+    gap: theme.spacing.md,
+    ...theme.shadows.studioCard,
   },
   cardOn: {
-    borderColor: colors.brand,
+    borderColor: theme.colors.accent,
   },
   badge: {
     alignSelf: 'flex-start',
-    backgroundColor: colors.brand,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    marginBottom: 10,
+    backgroundColor: theme.colors.accentSoft,
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.xs,
   },
   badgeText: {
-    fontFamily: fonts.headingBold,
-    fontSize: 12,
-    color: colors.white,
-    letterSpacing: 0.3,
+    ...theme.typography.caption,
+    color: theme.colors.inkPrimary,
   },
   cardTitle: {
-    fontFamily: fonts.headingBold,
-    fontSize: 18,
-    color: colors.ink,
+    ...theme.typography.section,
+    color: theme.colors.inkPrimary,
   },
   price: {
-    marginTop: 4,
-    fontFamily: fonts.heading,
-    fontSize: 28,
-    letterSpacing: -0.5,
-    color: colors.ink,
+    ...theme.typography.display,
+    color: theme.colors.inkPrimary,
   },
   cardMeta: {
-    marginTop: 4,
-    fontFamily: fonts.body,
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.muted,
-  },
-  remindRow: {
-    marginTop: 4,
-    flexDirection: 'row',
-    gap: 12,
-    alignItems: 'center',
-    backgroundColor: colors.card,
-    borderRadius: layout.cardRadius,
-    padding: 16,
-    ...shadow,
-  },
-  remindCopy: {
-    flex: 1,
-  },
-  remindTitle: {
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
-    color: colors.ink,
-  },
-  remindBody: {
-    marginTop: 4,
-    fontFamily: fonts.body,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.muted,
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
   },
   notice: {
-    marginTop: 10,
-    fontFamily: fonts.bodyMedium,
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.white,
+    ...theme.typography.body,
+    color: theme.colors.surface,
   },
   spacer: {
     flex: 1,
-    minHeight: 16,
+    minHeight: theme.spacing.md,
   },
   primary: {
-    height: layout.pillHeight,
-    borderRadius: layout.pillRadius,
-    backgroundColor: colors.brand,
+    minHeight: theme.spacing.xl * 2,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
   primaryText: {
-    color: colors.white,
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
   },
   secure: {
-    marginTop: 12,
     textAlign: 'center',
-    fontFamily: fonts.bodyMedium,
-    fontSize: 13,
-    color: '#C7C7CC',
+    ...theme.typography.caption,
+    color: theme.colors.surfaceMuted,
   },
   pressed: {
     transform: [{ scale: 0.97 }],
@@ -631,53 +534,46 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(20, 20, 20, 0.72)',
+    backgroundColor: theme.colors.hudDark,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
+    paddingHorizontal: theme.spacing.xl,
   },
   modalCard: {
     width: '100%',
     maxWidth: 420,
-    borderRadius: 24,
-    backgroundColor: '#FFFFFF',
+    borderRadius: theme.radius.card,
+    backgroundColor: theme.colors.surface,
     borderWidth: 1,
-    borderColor: '#EAE6DF',
-    padding: 24,
+    borderColor: theme.colors.border,
+    padding: theme.spacing.xl,
+    gap: theme.spacing.md,
   },
   modalTitle: {
-    fontFamily: fonts.heading,
-    fontSize: 28,
-    lineHeight: 34,
-    color: '#141414',
+    ...theme.typography.title,
+    color: theme.colors.inkPrimary,
   },
   modalSupport: {
-    marginTop: 8,
-    fontFamily: fonts.body,
-    fontSize: 15,
-    lineHeight: 22,
-    color: '#6E6A63',
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
   },
   modalPrimary: {
-    height: layout.pillHeight,
-    borderRadius: layout.pillRadius,
-    backgroundColor: colors.brand,
+    minHeight: theme.spacing.xl * 2,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 20,
   },
   modalPrimaryText: {
-    color: '#FFFFFF',
-    fontFamily: fonts.headingBold,
-    fontSize: 16,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
   },
   modalSecondary: {
     alignItems: 'center',
-    paddingVertical: 14,
+    paddingVertical: theme.spacing.sm,
   },
   modalSecondaryText: {
-    fontFamily: fonts.bodyMedium,
-    fontSize: 14,
-    color: '#6E6A63',
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
   },
 });

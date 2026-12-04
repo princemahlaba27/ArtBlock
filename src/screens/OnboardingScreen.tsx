@@ -22,37 +22,23 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PROD_ID_ANNUAL, PROD_ID_WEEKLY } from '../billing/products';
-import { TrialInterstitialContent } from '../components/TrialInterstitialContent';
+import {
+  TrialIncludedBadge,
+  TrialInterstitialContent,
+  TrialTimeline,
+} from '../components/TrialInterstitialContent';
 import { PRIVACY_URL, TERMS_URL } from '../constants/Legal';
 import { theme } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
 import { isPreviewDevice } from '../runtime/previewDevice';
 import { grantPremium } from '../storage/preferences';
-import { fonts } from '../theme/colors';
 
 const ONBOARDING_COMPLETED_KEY = '@artblock_onboarding_completed';
 
-const hero = '#FF2D55';
-const ink = '#111118';
-const muted = '#8E8E93';
-const card = '#FFFFFF';
-const paper = '#F8F9FD';
-const inactive = '#E5E5EA';
-const secondary = '#F2F3F8';
-const gold = '#FFD60A';
-const activeFill = '#FFE5EA';
 const PAYWALL_PHOTO = 'https://images.unsplash.com/photo-1513364776144-60967b0f800f?q=80&w=800';
 const LOADER_START = 'Analyzing your profile...';
 const LOADER_READY =
   'Your Custom Studio is Ready. 85% of beginners using this setup complete their first aesthetic trace in under 10 minutes.';
-
-const premiumShadow = {
-  shadowColor: '#000000',
-  shadowOffset: { width: 0, height: 6 },
-  shadowOpacity: 0.05,
-  shadowRadius: 12,
-  elevation: 3,
-} as const;
 
 const GOALS = ['Learn to draw', 'Do Pinterest/TikTok trends', 'Cure art block'] as const;
 const SKILLS = ['Complete Beginner', 'I doodle occasionally', 'Advanced Artist'] as const;
@@ -61,18 +47,16 @@ const SURFACES = ['Sketchbook', 'Plain Paper', 'Canvas', 'Digital'] as const;
 type PlanId = 'annual' | 'weekly';
 type Props = NativeStackScreenProps<RootStackParamList, 'Welcome'>;
 
-const PLANS: { id: PlanId; name: string; price: string; detail: string; badge?: string }[] = [
+const PLANS: { id: PlanId; name: string; detail: string; badge?: string }[] = [
   {
     id: 'annual',
     name: 'Annual',
-    price: '$29.99',
-    detail: '3-day free trial, then $29.99 / year',
+    detail: '3-day free trial for eligible accounts.',
     badge: 'Most Popular',
   },
   {
     id: 'weekly',
     name: 'Weekly',
-    price: '$4.99',
     detail: 'Billed immediately. No free trial.',
   },
 ];
@@ -119,13 +103,24 @@ export function OnboardingScreen({ navigation }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [trialInterstitial, setTrialInterstitial] = useState(false);
   const [trialAccepted, setTrialAccepted] = useState(false);
+  const [prices, setPrices] = useState<Record<PlanId, string>>({
+    annual: 'Loading annual price…',
+    weekly: 'Loading weekly price…',
+  });
+  const [pricingReady, setPricingReady] = useState(false);
 
   const width = frame.width;
   const paywall = page === 5;
   const loader = page === 4;
   const continueLocked =
-    (page === 1 && !goal) || (page === 2 && !skill) || (page === 3 && !surface);
-  const pillLabel = paywall ? 'Start 3-day free trial' : 'Continue';
+    (page === 1 && !goal) ||
+    (page === 2 && !skill) ||
+    (page === 3 && !surface);
+  const pillLabel = paywall
+    ? plan === 'annual'
+      ? 'Continue with Annual'
+      : 'Subscribe weekly'
+    : 'Continue';
 
   const clamp = (index: number) => {
     if (!goalRef.current && index > 1) return 1;
@@ -157,6 +152,41 @@ export function OnboardingScreen({ navigation }: Props) {
       // A placeholder key must not take the screen down.
     }
   }, [page, posthog]);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      if (isPreviewDevice()) {
+        if (active) {
+          setPrices({ annual: '$29.99 / year', weekly: '$4.99 / week' });
+          setPricingReady(true);
+        }
+        return;
+      }
+      const purchases = await import('react-native-purchases');
+      if (!purchases.default.isConfigured()) {
+        throw new Error('Purchases is not configured');
+      }
+      const offerings = await purchases.default.getOfferings();
+      const availablePackages = offerings.current?.availablePackages ?? [];
+      const annual = availablePackages.find((item) => item.product.identifier === PROD_ID_ANNUAL);
+      const weekly = availablePackages.find((item) => item.product.identifier === PROD_ID_WEEKLY);
+      if (!annual || !weekly) throw new Error('Annual or weekly plan is unavailable');
+      if (active) {
+        setPrices({
+          annual: `${annual.product.priceString} / year`,
+          weekly: `${weekly.product.priceString} / week`,
+        });
+        setPricingReady(true);
+      }
+    })().catch((cause: unknown) => {
+      console.warn('Subscription prices could not be loaded.', cause);
+      if (active) setNotice('Plan pricing could not be loaded. Please try again later.');
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (page !== 4 || !width) return;
@@ -247,9 +277,35 @@ export function OnboardingScreen({ navigation }: Props) {
     }
   };
 
+  const restorePurchases = async () => {
+    if (purchasing) return;
+    setPurchasing(true);
+    setNotice(null);
+    try {
+      if (isPreviewDevice()) {
+        setNotice('Restore Purchases is available with your App Store account.');
+        return;
+      }
+      const purchases = await import('react-native-purchases');
+      const info = await purchases.default.restorePurchases();
+      if (Object.keys(info.entitlements.active).length > 0) {
+        await grantPremium();
+        await leaveToStudio();
+        return;
+      }
+      setNotice('No active ArtBlock Pro purchase was found.');
+    } catch (cause: unknown) {
+      console.warn('Restore Purchases could not be completed.', cause);
+      setNotice('Restore Purchases could not be completed.');
+    } finally {
+      setPurchasing(false);
+    }
+  };
+
   const onPrimary = () => {
     const current = pageRef.current;
     if (current === 5) {
+      if (!pricingReady) return;
       try {
         posthog.capture('paywall_action', { action_type: 'trial_started' });
       } catch {
@@ -276,8 +332,8 @@ export function OnboardingScreen({ navigation }: Props) {
     });
   };
 
-  const cardWidth = Math.min(Math.max(width - 48, 0), 440);
-  const tile = Math.floor((cardWidth - 48 - 12) / 2);
+  const cardWidth = Math.min(Math.max(width - theme.spacing.xl * 2, 0), 440);
+  const tile = Math.floor((cardWidth - theme.spacing.xl * 2 - theme.spacing.md) / 2);
 
   return (
     <View
@@ -312,14 +368,18 @@ export function OnboardingScreen({ navigation }: Props) {
             contentContainerStyle={styles.pagerContent}
           >
             <View style={{ width, height: frame.height }}>
-              <Image source={require('../../assets/onboarding-hero.png')} style={{ width: '100%', height: 400, backgroundColor: '#111118' }} resizeMode="cover" />
+              <Image
+                source={require('../../assets/onboarding-hero.png')}
+                style={{ width: '100%', height: 400, backgroundColor: theme.colors.inkPrimary }}
+                resizeMode="cover"
+              />
               <View style={styles.copy}>
                 <Text style={styles.heading}>Draw anything. No talent needed.</Text>
                 <Text style={styles.subtitle}>Trace viral TikTok aesthetics directly onto real paper.</Text>
               </View>
             </View>
 
-            <View style={[styles.surveyPage, { width, height: frame.height, paddingTop: insets.top + 16 }]}>
+            <View style={[styles.surveyPage, { width, height: frame.height, paddingTop: insets.top + theme.spacing.md }]}>
               <View style={[styles.surveyCard, { width: cardWidth }]}>
                 <Text style={styles.heading}>What is your main goal?</Text>
                 <View style={styles.choiceList}>
@@ -343,7 +403,7 @@ export function OnboardingScreen({ navigation }: Props) {
               </View>
             </View>
 
-            <View style={[styles.surveyPage, { width, height: frame.height, paddingTop: insets.top + 16 }]}>
+            <View style={[styles.surveyPage, { width, height: frame.height, paddingTop: insets.top + theme.spacing.md }]}>
               <View style={[styles.surveyCard, { width: cardWidth }]}>
                 <Text style={styles.heading}>What's your skill level?</Text>
                 <View style={styles.choiceList}>
@@ -367,7 +427,7 @@ export function OnboardingScreen({ navigation }: Props) {
               </View>
             </View>
 
-            <View style={[styles.surveyPage, { width, height: frame.height, paddingTop: insets.top + 16 }]}>
+            <View style={[styles.surveyPage, { width, height: frame.height, paddingTop: insets.top + theme.spacing.md }]}>
               <View style={[styles.surveyCard, { width: cardWidth }]}>
                 <Text style={styles.heading}>What do you prefer to draw on?</Text>
                 <View style={styles.surfaceGrid}>
@@ -423,8 +483,12 @@ export function OnboardingScreen({ navigation }: Props) {
                           </View>
                         ) : null}
                       </View>
-                      <Text style={styles.tierPrice}>{item.price}</Text>
+                      {item.id === 'annual' ? <TrialIncludedBadge /> : null}
+                      <Text style={styles.tierPrice}>{prices[item.id]}</Text>
                       <Text style={styles.tierDetail}>{item.detail}</Text>
+                      {item.id === 'annual' ? (
+                        <TrialTimeline annualRenewalPrice={prices.annual} />
+                      ) : null}
                     </Pressable>
                   );
                 })}
@@ -434,17 +498,24 @@ export function OnboardingScreen({ navigation }: Props) {
                 {notice ? <Text style={styles.notice}>{notice}</Text> : null}
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel="Start 3-day free trial"
-                  accessibilityState={{ disabled: purchasing }}
+                  accessibilityLabel={pillLabel}
+                  accessibilityState={{ disabled: purchasing || !pricingReady }}
                   activeOpacity={0.7}
-                  disabled={purchasing}
-                  hitSlop={15}
+                  disabled={purchasing || !pricingReady}
+                  hitSlop={theme.spacing.md}
                   onPress={onPrimary}
-                  style={[styles.pill, purchasing && styles.pillOff]}
+                  style={[styles.pill, (purchasing || !pricingReady) && styles.pillOff]}
                 >
-                  <Text style={styles.pillText}>Start 3-day free trial</Text>
+                  <Text style={styles.pillText}>{pillLabel}</Text>
                 </TouchableOpacity>
                 <View style={styles.legalRow}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Restore Purchases"
+                    onPress={() => void restorePurchases()}
+                  >
+                    <Text style={styles.legalText}>Restore Purchases</Text>
+                  </TouchableOpacity>
                   <TouchableOpacity accessibilityRole="link" accessibilityLabel="Terms of Use" onPress={() => void Linking.openURL(TERMS_URL)}>
                     <Text style={styles.legalText}>Terms of Use</Text>
                   </TouchableOpacity>
@@ -480,14 +551,19 @@ export function OnboardingScreen({ navigation }: Props) {
           accessibilityRole="button"
           accessibilityLabel="Close"
           onPress={leaveToStudio}
-          style={styles.close}
+          style={[styles.close, { top: insets.top + theme.spacing.md, left: theme.spacing.lg }]}
         >
           <Text style={styles.closeMark}>×</Text>
         </Pressable>
       ) : null}
 
       {loader || paywall ? null : (
-        <View style={[styles.continueWrap, { bottom: Math.max(40, insets.bottom) }]}>
+        <View
+          style={[
+            styles.continueWrap,
+            { bottom: Math.max(theme.spacing.xl + theme.spacing.md, insets.bottom) },
+          ]}
+        >
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={pillLabel}
@@ -521,6 +597,7 @@ export function OnboardingScreen({ navigation }: Props) {
             <TrialInterstitialContent
               onContinue={continueToPlans}
               onSkip={leaveToStudio}
+              annualRenewalPrice={pricingReady ? prices.annual : undefined}
             />
           ) : null}
         </View>
@@ -539,10 +616,10 @@ const styles = StyleSheet.create({
   },
   screen: {
     flex: 1,
-    backgroundColor: paper,
+    backgroundColor: theme.colors.background,
   },
   screenDark: {
-    backgroundColor: ink,
+    backgroundColor: theme.colors.inkPrimary,
   },
   pagerSlot: {
     flex: 1,
@@ -555,260 +632,232 @@ const styles = StyleSheet.create({
   },
   copy: {
     flex: 1,
-    paddingHorizontal: 24,
-    paddingTop: 22,
+    paddingHorizontal: theme.spacing.lg,
+    paddingTop: theme.spacing.xl,
   },
   step: {
-    paddingHorizontal: 24,
-    paddingTop: 28,
+    paddingHorizontal: theme.spacing.lg,
+    paddingTop: theme.spacing.xl,
   },
   surveyPage: {
-    paddingHorizontal: 24,
-    paddingBottom: 16,
+    paddingHorizontal: theme.spacing.lg,
+    paddingBottom: theme.spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
   surveyCard: {
-    backgroundColor: card,
-    borderRadius: 24,
-    padding: 24,
-    ...premiumShadow,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.card,
+    padding: theme.spacing.xl,
+    gap: theme.spacing.xl,
+    ...theme.shadows.studioCard,
   },
   close: {
     position: 'absolute',
-    top: 50,
-    left: 20,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: card,
+    width: theme.spacing.xl + theme.spacing.md,
+    height: theme.spacing.xl + theme.spacing.md,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 2,
-    ...premiumShadow,
+    ...theme.shadows.studioCard,
   },
   closeMark: {
-    fontFamily: fonts.headingBold,
-    fontSize: 22,
-    lineHeight: 24,
-    color: ink,
+    ...theme.typography.title,
+    color: theme.colors.inkPrimary,
   },
   skip: {
-    marginTop: 12,
-    backgroundColor: 'transparent',
+    marginTop: theme.spacing.sm,
+    backgroundColor: theme.colors.transparent,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
+    paddingVertical: theme.spacing.sm,
   },
   skipText: {
-    fontFamily: fonts.body,
-    fontSize: 16,
-    lineHeight: 22,
-    color: muted,
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
   },
   stepDark: {
-    backgroundColor: ink,
+    backgroundColor: theme.colors.inkPrimary,
   },
   centerStep: {
     alignItems: 'center',
     justifyContent: 'center',
   },
   heading: {
-    fontFamily: fonts.headingBold,
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.5,
-    color: ink,
+    ...theme.typography.display,
+    color: theme.colors.inkPrimary,
   },
   centerText: {
     textAlign: 'center',
-    marginTop: 16,
+    marginTop: theme.spacing.md,
   },
   subtitle: {
-    marginTop: 10,
-    fontFamily: fonts.body,
-    fontSize: 16,
-    lineHeight: 22,
-    color: muted,
+    marginTop: theme.spacing.sm,
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
   },
   choiceList: {
-    marginTop: 22,
-    gap: 12,
+    marginTop: theme.spacing.xl,
+    gap: theme.spacing.sm,
   },
   secondary: {
-    height: 52,
-    borderRadius: 24,
-    backgroundColor: secondary,
-    borderWidth: 2,
-    borderColor: 'transparent',
+    minHeight: theme.spacing.xl * 2 + theme.spacing.xs,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: theme.colors.transparent,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: theme.spacing.md,
   },
   secondaryOn: {
-    backgroundColor: activeFill,
-    borderColor: hero,
+    backgroundColor: theme.colors.accentSoft,
+    borderColor: theme.colors.accent,
   },
   secondaryText: {
-    fontFamily: fonts.headingBold,
-    fontSize: 17,
-    color: ink,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
   },
   surfaceGrid: {
-    marginTop: 22,
+    marginTop: theme.spacing.xl,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
+    gap: theme.spacing.sm,
   },
   surface: {
-    borderRadius: 16,
-    backgroundColor: secondary,
-    borderWidth: 2,
-    borderColor: 'transparent',
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: theme.colors.transparent,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: theme.spacing.sm,
   },
   surfaceOn: {
-    backgroundColor: activeFill,
-    borderColor: hero,
+    backgroundColor: theme.colors.accentSoft,
+    borderColor: theme.colors.accent,
   },
   surfaceText: {
-    fontFamily: fonts.headingBold,
-    fontSize: 17,
-    letterSpacing: -0.5,
-    color: ink,
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
     textAlign: 'center',
   },
   ring: {
     width: 130,
     height: 130,
-    borderRadius: 65,
+    borderRadius: theme.radius.pill,
     borderWidth: 6,
-    borderColor: hero,
-    borderTopColor: 'transparent',
-    backgroundColor: 'transparent',
+    borderColor: theme.colors.accent,
+    borderTopColor: theme.colors.transparent,
+    backgroundColor: theme.colors.transparent,
   },
   loaderText: {
-    marginTop: 22,
-    paddingHorizontal: 12,
-    fontFamily: fonts.body,
-    fontSize: 16,
-    lineHeight: 22,
-    color: muted,
+    marginTop: theme.spacing.xl,
+    paddingHorizontal: theme.spacing.sm,
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
     textAlign: 'center',
   },
   paywallScroll: {
     flexGrow: 1,
-    paddingBottom: 40,
+    paddingBottom: theme.spacing.xl,
   },
   paywallBody: {
-    paddingHorizontal: 24,
-    paddingTop: 16,
+    paddingHorizontal: theme.spacing.lg,
+    paddingTop: theme.spacing.md,
+    gap: theme.spacing.xl,
   },
   paywallSpacer: {
     flexGrow: 1,
-    minHeight: 16,
+    minHeight: theme.spacing.md,
   },
   paywallActions: {
-    paddingHorizontal: 20,
+    paddingHorizontal: theme.spacing.lg,
+    gap: theme.spacing.md,
   },
   legalRow: {
-    marginTop: 12,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 16,
+    gap: theme.spacing.sm,
   },
   legalText: {
-    fontFamily: fonts.body,
-    fontSize: 12,
-    color: '#8E8E93',
+    ...theme.typography.caption,
+    color: theme.colors.inkSecondary,
     textDecorationLine: 'underline',
   },
   tier: {
-    backgroundColor: card,
-    borderRadius: 24,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    marginBottom: 12,
-    ...premiumShadow,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.card,
+    padding: theme.spacing.lg,
+    gap: theme.spacing.md,
+    ...theme.shadows.studioCard,
   },
   tierOn: {
-    borderWidth: 2,
-    borderColor: hero,
+    borderWidth: 1,
+    borderColor: theme.colors.accent,
   },
   tierOff: {
-    borderWidth: 1.5,
-    borderColor: inactive,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
   },
   tierTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: theme.spacing.sm,
   },
   tierName: {
-    fontFamily: fonts.headingBold,
-    fontSize: 17,
-    letterSpacing: -0.5,
-    color: ink,
+    ...theme.typography.section,
+    color: theme.colors.inkPrimary,
   },
   tierPrice: {
-    marginTop: 6,
-    fontFamily: fonts.headingBold,
-    fontSize: 22,
-    letterSpacing: -0.5,
-    color: ink,
+    ...theme.typography.display,
+    color: theme.colors.inkPrimary,
   },
   tierDetail: {
-    marginTop: 4,
-    fontFamily: fonts.body,
-    fontSize: 14,
-    lineHeight: 18,
-    color: muted,
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
   },
   badge: {
-    backgroundColor: gold,
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    backgroundColor: theme.colors.proGold,
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: theme.spacing.xs,
   },
   badgeText: {
-    fontFamily: fonts.headingBold,
-    fontSize: 11,
-    color: ink,
+    ...theme.typography.caption,
+    color: theme.colors.inkPrimary,
   },
   continueWrap: {
     position: 'absolute',
-    left: 20,
-    right: 20,
+    left: theme.spacing.lg,
+    right: theme.spacing.lg,
     zIndex: 3,
   },
   notice: {
-    marginBottom: 10,
-    fontFamily: fonts.body,
-    fontSize: 14,
-    lineHeight: 20,
-    color: '#FFFFFF',
+    ...theme.typography.body,
+    color: theme.colors.surface,
   },
   noticeDark: {
-    color: ink,
+    color: theme.colors.inkPrimary,
   },
   pill: {
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: hero,
+    minHeight: theme.spacing.xl * 2,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
-    ...premiumShadow,
+    ...theme.shadows.studioCard,
   },
   pillOff: {
     opacity: 0.4,
   },
   pillText: {
-    fontFamily: fonts.headingBold,
-    fontSize: 17,
-    color: '#FFFFFF',
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
   },
 });

@@ -11,9 +11,9 @@
       "bundleIdentifier": "com.princemahlaba.artblock",
       "buildNumber": "9",
       "infoPlist": {
-        "NSCameraUsageDescription": "ArtBlock uses your camera to place line art on your paper so you can trace it.",
-        "NSPhotoLibraryUsageDescription": "ArtBlock needs access to your photo library to let you select reference art to trace and save your completed sketches.",
-        "NSPhotoLibraryAddUsageDescription": "ArtBlock needs access to your photo library to let you select reference art to trace and save your completed sketches.",
+        "NSCameraUsageDescription": "ArtBlock uses the camera to overlay a selected line-art reference on your view so you can trace it onto paper.",
+        "NSPhotoLibraryUsageDescription": "ArtBlock accesses your photo library so you can choose a reference image to trace onto paper.",
+        "NSPhotoLibraryAddUsageDescription": "ArtBlock saves your completed traced drawings to your photo library when you choose Save to Camera Roll.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -43,7 +43,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "ArtBlock uses your camera to place line art on your paper so you can trace it.",
+          "cameraPermission": "ArtBlock uses the camera to overlay a selected line-art reference on your view so you can trace it onto paper.",
           "microphonePermission": "ArtBlock does not record your voice. iPhone asks for this with the camera.",
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": false
@@ -53,8 +53,8 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "ArtBlock needs access to your photo library to let you select reference art to trace and save your completed sketches.",
-          "savePhotosPermission": "ArtBlock needs access to your photo library to let you select reference art to trace and save your completed sketches.",
+          "photosPermission": "ArtBlock accesses your photo library so you can choose a reference image to trace onto paper.",
+          "savePhotosPermission": "ArtBlock saves your completed traced drawings to your photo library when you choose Save to Camera Roll.",
           "isAccessMediaLocationEnabled": false
         }
       ],

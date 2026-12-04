@@ -476,7 +476,7 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
             onPress={() => void requestPermission()}
             style={({ pressed }) => [styles.primary, pressed && styles.pressed]}
           >
-            <Text style={styles.primaryText}>Allow Camera</Text>
+            <Text style={styles.primaryText}>Continue</Text>
           </Pressable>
         ) : (
           <Pressable

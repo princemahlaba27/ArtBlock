@@ -199,7 +199,7 @@ export function InstantStudioScreen({ navigation }: Props) {
         const current = await ImagePicker.getMediaLibraryPermissionsAsync();
         const next = current.granted ? current : await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!next.granted) {
-          Alert.alert('Photo access needed', 'Allow photo access to import a reference image.');
+          Alert.alert('Photo access needed', 'Choose a reference photo so ArtBlock can guide your tracing.');
           return;
         }
       }
