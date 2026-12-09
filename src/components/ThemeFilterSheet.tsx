@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { theme } from '../constants/theme';
 import { rouletteThemes, type RouletteTheme, type RouletteThemeId } from '../data/roulettePrompts';
@@ -37,10 +37,13 @@ export function ThemeFilterSheet({
       <View style={styles.backdrop}>
         <Pressable accessibilityLabel="Close themes" onPress={onDismiss} style={StyleSheet.absoluteFill} />
         <View style={[styles.sheet, { paddingBottom: insets.bottom + theme.spacing.lg }]}>
+          <View style={styles.handle} />
           <View style={styles.headingRow}>
-            <View>
+            <View style={styles.headingCopy}>
               <Text style={styles.title}>Choose themes</Text>
-              <Text style={styles.subtitle}>Pick the ideas you want to see.</Text>
+              <Text numberOfLines={2} style={styles.subtitle}>
+                Choose what appears on your prompt reel.
+              </Text>
             </View>
             <Pressable
               accessibilityRole="button"
@@ -52,7 +55,7 @@ export function ThemeFilterSheet({
             </Pressable>
           </View>
           <ScrollView showsVerticalScrollIndicator={false}>
-            {rouletteThemes.map((promptTheme) => {
+            {rouletteThemes.map((promptTheme, index) => {
               const isLocked = promptTheme.isPro && !isPremium;
               const isEnabled = activeThemeIds.includes(promptTheme.id);
               return (
@@ -60,9 +63,10 @@ export function ThemeFilterSheet({
                   accessibilityRole="switch"
                   accessibilityLabel={`${promptTheme.name}${isLocked ? ', Pro' : ''}`}
                   accessibilityState={{ checked: isEnabled, disabled: false }}
+                  aria-checked={isEnabled}
                   key={promptTheme.id}
                   onPress={() => selectTheme(promptTheme)}
-                  style={styles.themeRow}
+                  style={[styles.themeRow, index < rouletteThemes.length - 1 && styles.themeRowRule]}
                 >
                   <View style={styles.themeNameGroup}>
                     <View style={[styles.themeDot, { backgroundColor: promptTheme.headerTint }]} />
@@ -73,14 +77,14 @@ export function ThemeFilterSheet({
                       </View>
                     ) : null}
                   </View>
-                  <Switch
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants"
-                    pointerEvents="none"
-                    value={isEnabled}
-                    trackColor={{ false: theme.colors.border, true: theme.colors.accentSoft }}
-                    thumbColor={isEnabled ? theme.colors.accent : theme.colors.surface}
-                  />
+                  <View
+                    style={[
+                      styles.toggleTrack,
+                      isEnabled && styles.toggleTrackOn,
+                    ]}
+                  >
+                    <View style={styles.toggleThumb} />
+                  </View>
                 </Pressable>
               );
             })}
@@ -98,19 +102,34 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.hudDark,
   },
   sheet: {
+    width: '100%',
     maxHeight: '80%',
     paddingTop: theme.spacing.xl,
     paddingHorizontal: theme.spacing.lg,
     backgroundColor: theme.colors.surface,
     borderTopLeftRadius: theme.radius.card,
     borderTopRightRadius: theme.radius.card,
+    borderTopWidth: 1,
+    borderColor: theme.colors.border,
     gap: theme.spacing.md,
   },
+  handle: {
+    width: theme.spacing.xl * 2,
+    height: theme.spacing.xs,
+    alignSelf: 'center',
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.border,
+  },
   headingRow: {
+    width: '100%',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: theme.spacing.sm,
     paddingBottom: theme.spacing.sm,
+  },
+  headingCopy: {
+    flex: 1,
   },
   title: {
     ...theme.typography.title,
@@ -130,12 +149,37 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surfaceMuted,
   },
   themeRow: {
-    minHeight: 56,
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.md - theme.spacing.xs,
+    backgroundColor: theme.colors.surface,
+  },
+  themeRowRule: {
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
+  },
+  toggleTrack: {
+    width: theme.spacing.xl * 2,
+    height: theme.spacing.xl,
+    padding: theme.spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.border,
+  },
+  toggleTrackOn: {
+    justifyContent: 'flex-end',
+    backgroundColor: theme.colors.accent,
+  },
+  toggleThumb: {
+    width: theme.spacing.md,
+    height: theme.spacing.md,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.surface,
   },
   themeNameGroup: {
     flex: 1,
@@ -154,8 +198,8 @@ const styles = StyleSheet.create({
   },
   proPill: {
     paddingHorizontal: theme.spacing.sm,
-    paddingVertical: theme.spacing.xs,
-    borderRadius: theme.radius.pill,
+    paddingVertical: theme.spacing.xs / 2,
+    borderRadius: theme.spacing.xs,
     backgroundColor: theme.colors.proGold,
   },
   proText: {

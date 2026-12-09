@@ -11,6 +11,7 @@ export type AppFlags = {
   paywallPassed: boolean;
   premium: boolean;
   tracesCompleted: number;
+  freeTracesRemaining: number;
 };
 
 export type DrawLaterIdea = {
@@ -30,6 +31,7 @@ const emptyFlags = (): AppFlags => ({
   paywallPassed: false,
   premium: false,
   tracesCompleted: 0,
+  freeTracesRemaining: 2,
 });
 
 function readFlags(value: unknown): AppFlags {
@@ -43,6 +45,10 @@ function readFlags(value: unknown): AppFlags {
   if (typeof raw.premium === 'boolean') flags.premium = raw.premium;
   else flags.premium = flags.paywallPassed;
   if (typeof raw.tracesCompleted === 'number') flags.tracesCompleted = Math.max(0, Math.floor(raw.tracesCompleted));
+  flags.freeTracesRemaining =
+    typeof raw.freeTracesRemaining === 'number'
+      ? Math.max(0, Math.min(2, Math.floor(raw.freeTracesRemaining)))
+      : Math.max(0, 2 - flags.tracesCompleted);
   return flags;
 }
 
@@ -65,6 +71,26 @@ export async function bumpSession(): Promise<AppFlags> {
 
 export async function currentFlags(): Promise<AppFlags> {
   return loadFlags();
+}
+
+const ONBOARDING_COMPLETED_KEY = '@artblock_onboarding_completed';
+
+export async function hasCompletedOnboarding(): Promise<boolean> {
+  return (await AsyncStorage.getItem(ONBOARDING_COMPLETED_KEY)) === 'true';
+}
+
+export async function markOnboardingCompleted(): Promise<void> {
+  await AsyncStorage.setItem(ONBOARDING_COMPLETED_KEY, 'true');
+}
+
+export async function setFreeTracesRemaining(remaining: number): Promise<void> {
+  const flags = await loadFlags();
+  flags.freeTracesRemaining = Math.max(0, Math.min(2, Math.floor(remaining)));
+  await storeFlags(flags);
+}
+
+export async function getFreeTracesRemaining(): Promise<number> {
+  return (await loadFlags()).freeTracesRemaining;
 }
 
 export async function shouldAskTracking(): Promise<boolean> {
@@ -149,6 +175,7 @@ export async function getTracesCompleted(): Promise<number> {
 export async function markTraceCompleted(): Promise<number> {
   const flags = await loadFlags();
   flags.tracesCompleted += 1;
+  flags.freeTracesRemaining = Math.max(0, flags.freeTracesRemaining - 1);
   await storeFlags(flags);
   return flags.tracesCompleted;
 }

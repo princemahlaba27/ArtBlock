@@ -11,6 +11,7 @@ export type DeckParams = {
 export type PaywallParams = DeckParams & {
   intent?: 'deck' | 'trace';
   hard?: boolean;
+  flow?: 'onboarding';
 };
 
 export type RevealParams = {

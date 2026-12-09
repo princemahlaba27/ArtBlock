@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { theme } from '../constants/theme';
@@ -12,9 +13,10 @@ export function TrialInterstitialContent({ onContinue, onSkip, annualRenewalPric
   return (
     <View style={styles.card}>
       <TrialIncludedBadge />
+      <Text style={styles.heading}>Your trial, clearly explained</Text>
       <Text style={styles.info}>
-        The annual offer includes a 3-day trial for eligible accounts. The plan price and terms are
-        shown before you confirm. Weekly is billed immediately and has no trial.
+        Eligible annual plans include a 3-day trial. Review the renewal price before subscribing;
+        weekly plans are billed immediately and have no trial.
       </Text>
       <TrialTimeline annualRenewalPrice={annualRenewalPrice} />
       <Pressable accessibilityRole="button" onPress={onContinue} style={styles.primary}>
@@ -32,7 +34,11 @@ export function TrialInterstitialContent({ onContinue, onSkip, annualRenewalPric
 export function TrialIncludedBadge() {
   return (
     <View style={styles.trialBadge} accessibilityRole="text">
-      <Text style={styles.checkmark}>✓</Text>
+      <Ionicons
+        name="checkmark-circle"
+        size={theme.typography.body.fontSize}
+        color={theme.colors.accent}
+      />
       <Text style={styles.badgeText}>3-Day Free Trial Included</Text>
     </View>
   );
@@ -93,6 +99,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
+    ...theme.shadows.studioCard,
   },
   trialBadge: {
     alignSelf: 'flex-start',
@@ -104,10 +111,6 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.pill,
     backgroundColor: theme.colors.accentSoft,
   },
-  checkmark: {
-    ...theme.typography.bodyStrong,
-    color: theme.colors.success,
-  },
   badgeText: {
     ...theme.typography.bodyStrong,
     color: theme.colors.inkPrimary,
@@ -116,8 +119,15 @@ const styles = StyleSheet.create({
     ...theme.typography.body,
     color: theme.colors.inkSecondary,
   },
+  heading: {
+    ...theme.typography.title,
+    color: theme.colors.inkPrimary,
+  },
   timeline: {
+    padding: theme.spacing.md,
     gap: theme.spacing.md,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.surfaceMuted,
   },
   timelineRow: {
     flexDirection: 'row',
@@ -149,8 +159,8 @@ const styles = StyleSheet.create({
     color: theme.colors.inkSecondary,
   },
   stepPrice: {
-    ...theme.typography.section,
-    color: theme.colors.inkPrimary,
+    ...theme.typography.title,
+    color: theme.colors.accent,
   },
   primary: {
     minHeight: theme.spacing.xl * 2,

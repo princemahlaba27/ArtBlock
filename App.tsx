@@ -7,6 +7,7 @@ import {
   PlusJakartaSans_700Bold,
   PlusJakartaSans_800ExtraBold,
 } from '@expo-google-fonts/plus-jakarta-sans';
+import { PatrickHand_400Regular } from '@expo-google-fonts/patrick-hand';
 import { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -37,6 +38,7 @@ export default function App() {
     PlusJakartaSans_800ExtraBold,
     Inter_400Regular,
     Inter_500Medium,
+    PatrickHand_400Regular,
   });
 
   useEffect(() => {

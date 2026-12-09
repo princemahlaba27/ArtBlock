@@ -1,4 +1,3 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   NavigationContainer,
   DefaultTheme,
@@ -21,8 +20,7 @@ import { ScreenTraceScreen } from '../screens/ScreenTraceScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { TrialInterstitialScreen } from '../screens/TrialInterstitialScreen';
 import { colors, fonts } from '../theme/colors';
-
-const ONBOARDING_COMPLETED_KEY = '@artblock_onboarding_completed';
+import { hasCompletedOnboarding } from '../storage/preferences';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -62,10 +60,10 @@ export default function RootNavigator() {
 
   useEffect(() => {
     let active = true;
-    AsyncStorage.getItem(ONBOARDING_COMPLETED_KEY)
-      .then((value) => {
+    hasCompletedOnboarding()
+      .then((completed) => {
         if (!active) return;
-        const next: keyof RootStackParamList = value === 'true' ? 'Studio' : 'Welcome';
+        const next: keyof RootStackParamList = completed ? 'Studio' : 'Welcome';
         setRouteName(next);
         setInitialRoute(next);
       })
@@ -94,8 +92,7 @@ export default function RootNavigator() {
     );
   }
 
-  const lightStatus =
-    routeName === 'Welcome' || routeName === 'Paywall' || routeName === 'Trace';
+  const lightStatus = routeName === 'Trace';
 
   return (
     <NavigationContainer ref={navigationRef} theme={theme} onReady={syncRoute} onStateChange={syncRoute}>

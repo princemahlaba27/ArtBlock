@@ -1,5 +1,6 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useCameraPermissions } from 'expo-camera';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { usePostHog } from 'posthog-react-native';
 import { useEffect, useRef, useState } from 'react';
@@ -21,10 +22,28 @@ import { TrialIncludedBadge, TrialTimeline } from '../components/TrialInterstiti
 import { theme } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
 import { isPreviewDevice } from '../runtime/previewDevice';
-import { getTracesCompleted, grantPremium, markPaywallPassed } from '../storage/preferences';
+import {
+  getTracesCompleted,
+  grantPremium,
+  markOnboardingCompleted,
+  markPaywallPassed,
+  setFreeTracesRemaining,
+} from '../storage/preferences';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Paywall'>;
 type PlanId = 'weekly' | 'annual';
+
+const ONBOARDING_FEATURES = [
+  { icon: 'infinite-outline', label: 'Unlimited daily traces' },
+  { icon: 'albums-outline', label: 'All 6 prompt themes (Tattoo Flash, Portraits, Dark Fantasy, Animals)' },
+  { icon: 'share-outline', label: 'No watermark on TikTok exports' },
+] as const;
+
+const TRIAL_STEPS = [
+  { icon: 'checkmark-circle-outline', date: 'TODAY', detail: 'Full Pro Access' },
+  { icon: 'notifications-outline', date: 'DAY 2', detail: 'Reminder before trial ends' },
+  { icon: 'calendar-outline', date: 'DAY 3', detail: 'Trial ends — cancel anytime in Settings' },
+] as const;
 
 function purchaseWasCancelled(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -70,6 +89,7 @@ export function PaywallScreen({ navigation, route }: Props) {
   const [tracesCompleted, setTracesCompleted] = useState(0);
   const [offerModal, setOfferModal] = useState(false);
   const allowLeave = useRef(false);
+  const [funnelStep, setFunnelStep] = useState(route.params.flow === 'onboarding' ? 0 : 2);
 
   useEffect(() => {
     if (paywallViewed.current || !posthog) return;
@@ -125,7 +145,18 @@ export function PaywallScreen({ navigation, route }: Props) {
     return unsubscribe;
   }, [navigation, offerModal, route.params.hard]);
 
-  const continueAfterPay = () => {
+  const continueAfterPay = async () => {
+    if (route.params.flow === 'onboarding' && !route.params.imageUri) {
+      try {
+        await markOnboardingCompleted();
+      } catch (cause: unknown) {
+        console.warn('Onboarding completion could not be saved.', cause);
+        setNotice('Your setup could not be saved. Please try again.');
+        return;
+      }
+      navigation.reset({ index: 0, routes: [{ name: 'Studio' }] });
+      return;
+    }
     if (route.params.mode === 'single' && !route.params.imageUri) {
       navigation.replace('Studio');
       return;
@@ -136,7 +167,7 @@ export function PaywallScreen({ navigation, route }: Props) {
   const enterTrace = async () => {
     await markPaywallPassed();
     if (permission?.granted || isPreviewDevice()) {
-      continueAfterPay();
+      await continueAfterPay();
       return;
     }
     setCameraPrimer(true);
@@ -239,6 +270,20 @@ export function PaywallScreen({ navigation, route }: Props) {
 
   const abandonOffer = () => {
     setOfferModal(false);
+    if (route.params.flow === 'onboarding') {
+      void (async () => {
+        try {
+          await markOnboardingCompleted();
+          await setFreeTracesRemaining(2);
+          allowLeave.current = true;
+          navigation.reset({ index: 0, routes: [{ name: 'Studio' }] });
+        } catch (cause: unknown) {
+          console.warn('Free-trace onboarding could not be saved.', cause);
+          setNotice('Your free traces could not be saved. Please try again.');
+        }
+      })();
+      return;
+    }
     if (tracesCompleted < 2) {
       allowLeave.current = true;
       navigation.goBack();
@@ -248,11 +293,11 @@ export function PaywallScreen({ navigation, route }: Props) {
   const confirmCamera = async () => {
     setCameraPrimer(false);
     if (isPreviewDevice()) {
-      continueAfterPay();
+      await continueAfterPay();
       return;
     }
     const result = permission?.granted ? permission : await requestPermission();
-    continueAfterPay();
+    await continueAfterPay();
     if (!result.granted) return;
   };
 
@@ -280,20 +325,112 @@ export function PaywallScreen({ navigation, route }: Props) {
       {!route.params.hard ? (
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={
+            route.params.flow === 'onboarding' && funnelStep === 2
+              ? 'Continue with 2 Free Traces'
+              : 'Close'
+          }
           onPress={() => {
             void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
             setOfferModal(true);
           }}
-          style={styles.close}
+          style={[styles.close, route.params.flow === 'onboarding' && styles.closeRight]}
         >
-          <Text style={styles.closeText}>Close</Text>
+          <Text style={styles.closeText}>
+            {route.params.flow === 'onboarding' && funnelStep === 2
+              ? 'Continue with 2 Free Traces'
+              : 'Close'}
+          </Text>
         </Pressable>
       ) : null}
+      {route.params.flow === 'onboarding' && funnelStep === 0 ? (
+        <View style={styles.funnelStage}>
+          <Text style={styles.kicker}>ARTBLOCK PRO · MADE FOR PAPER</Text>
+          <Text style={styles.title}>Draw any reference onto real paper.</Text>
+          <Text style={styles.support}>
+            Keep the reference on your screen and follow the lines on your page, at your own pace.
+          </Text>
+          <View style={styles.benefits}>
+            {ONBOARDING_FEATURES.map((feature) => (
+              <View key={feature.label} style={styles.featureCard}>
+                <Ionicons
+                  name={feature.icon}
+                  size={theme.typography.section.fontSize}
+                  color={theme.colors.accent}
+                />
+                <Text style={styles.benefitText}>{feature.label}</Text>
+              </View>
+            ))}
+          </View>
+          <View style={styles.spacer} />
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setFunnelStep(1)}
+            style={({ pressed }) => [styles.primary, pressed && styles.pressed]}
+          >
+            <Text style={styles.primaryText}>Continue</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {route.params.flow === 'onboarding' && funnelStep === 1 ? (
+        <View style={styles.funnelStage}>
+          <Text style={styles.kicker}>YOUR FIRST THREE DAYS</Text>
+          <Text style={styles.title}>Try Pro with a clear timeline.</Text>
+          <Text style={styles.support}>
+            Start with full access. You can cancel any time before the trial ends.
+          </Text>
+          <View style={styles.funnelTimeline}>
+            {TRIAL_STEPS.map((step, index) => (
+              <View key={step.date} style={styles.funnelTimelineItem}>
+                <View style={styles.funnelTimelineRow}>
+                  <View style={styles.funnelMarker}>
+                    <Ionicons
+                      name={step.icon}
+                      size={theme.typography.section.fontSize}
+                      color={theme.colors.accent}
+                    />
+                  </View>
+                  <View style={styles.funnelStepCopy}>
+                    <Text style={styles.funnelDate}>{step.date}</Text>
+                    <Text style={styles.funnelDetail}>{step.detail}</Text>
+                  </View>
+                </View>
+                {index < TRIAL_STEPS.length - 1 ? <View style={styles.timelineRule} /> : null}
+              </View>
+            ))}
+          </View>
+          <View style={styles.spacer} />
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setFunnelStep(2)}
+            style={({ pressed }) => [styles.primary, pressed && styles.pressed]}
+          >
+            <Text style={styles.primaryText}>See Plans</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {route.params.flow !== 'onboarding' || funnelStep === 2 ? (
+        <>
       <Text style={styles.kicker}>Premium</Text>
       <Text style={styles.title}>Keep every idea you spin</Text>
       <Text style={styles.support}>
-        Complete 2 traces for free. Unlock the mixer, photo import, and unlimited camera tracing.
+        Choose the plan that gives you room to keep making.
       </Text>
+      <View style={styles.benefits}>
+        <Text style={styles.benefitsTitle}>ArtBlock Pro includes</Text>
+        {ONBOARDING_FEATURES.map(
+          (benefit) => (
+            <View key={benefit.label} style={styles.benefitRow}>
+              <Ionicons
+                name={benefit.icon}
+                size={theme.typography.body.fontSize}
+                color={theme.colors.accent}
+              />
+              <Text style={styles.benefitText}>{benefit.label}</Text>
+            </View>
+          ),
+        )}
+      </View>
 
       <Pressable
         accessibilityRole="button"
@@ -301,13 +438,23 @@ export function PaywallScreen({ navigation, route }: Props) {
         onPress={() => choose('annual')}
         style={[styles.card, plan === 'annual' && styles.cardOn]}
       >
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>Most Popular</Text>
+        <View style={styles.planCardTop}>
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>Most Popular</Text>
+          </View>
+          <View style={[styles.selectedMark, plan === 'annual' && styles.selectedMarkOn]}>
+            {plan === 'annual' ? (
+              <Ionicons name="checkmark" size={theme.typography.body.fontSize} color={theme.colors.surface} />
+            ) : null}
+          </View>
         </View>
         <TrialIncludedBadge />
         <Text style={styles.cardTitle}>Annual</Text>
-        <Text style={styles.cardMeta}>Available to eligible accounts.</Text>
         <Text style={styles.price} numberOfLines={1} adjustsFontSizeToFit>{annualPrice}</Text>
+        <Text style={styles.eligibilityNote}>3-day trial available to eligible accounts.</Text>
+        <Text style={styles.renewalDisclosure}>
+          Includes 3-day free trial, then auto-renews annually. Cancel anytime.
+        </Text>
         <TrialTimeline
           annualRenewalPrice={annualPackage ? `${annualPackage.product.priceString} / year` : undefined}
         />
@@ -319,7 +466,14 @@ export function PaywallScreen({ navigation, route }: Props) {
         onPress={() => choose('weekly')}
         style={[styles.card, plan === 'weekly' && styles.cardOn]}
       >
-        <Text style={styles.cardTitle}>Weekly</Text>
+        <View style={styles.planTitleRow}>
+          <Text style={styles.cardTitle}>Weekly</Text>
+          <View style={[styles.selectedMark, plan === 'weekly' && styles.selectedMarkOn]}>
+            {plan === 'weekly' ? (
+              <Ionicons name="checkmark" size={theme.typography.body.fontSize} color={theme.colors.surface} />
+            ) : null}
+          </View>
+        </View>
         <Text style={styles.price} numberOfLines={1} adjustsFontSizeToFit>{weeklyPrice}</Text>
         <Text style={styles.cardMeta}>Billed immediately. No free trial.</Text>
       </Pressable>
@@ -353,17 +507,20 @@ export function PaywallScreen({ navigation, route }: Props) {
           accessibilityRole="button"
           accessibilityLabel="Restore Purchases"
           onPress={() => void restorePurchases()}
+          style={styles.legalAction}
         >
           <Text style={styles.legalText}>Restore Purchases</Text>
         </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="link" accessibilityLabel="Terms of Use" onPress={() => void Linking.openURL(TERMS_URL)}>
+        <TouchableOpacity accessibilityRole="link" accessibilityLabel="Terms of Use" onPress={() => void Linking.openURL(TERMS_URL)} style={styles.legalAction}>
           <Text style={styles.legalText}>Terms of Use</Text>
         </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="link" accessibilityLabel="Privacy Policy" onPress={() => void Linking.openURL(PRIVACY_URL)}>
+        <TouchableOpacity accessibilityRole="link" accessibilityLabel="Privacy Policy" onPress={() => void Linking.openURL(PRIVACY_URL)} style={styles.legalAction}>
           <Text style={styles.legalText}>Privacy Policy</Text>
         </TouchableOpacity>
       </View>
       <Text style={styles.secure}>Secure checkout. Cancel anytime.</Text>
+      </>
+      ) : null}
 
       <PermissionPrimer
         visible={cameraPrimer}
@@ -427,7 +584,7 @@ export function PaywallScreen({ navigation, route }: Props) {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: theme.colors.inkPrimary,
+    backgroundColor: theme.colors.background,
   },
   scroll: {
     flexGrow: 1,
@@ -440,20 +597,28 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: theme.spacing.md,
+    gap: theme.spacing.sm,
+  },
+  legalAction: {
+    minHeight: theme.spacing.xl + theme.spacing.sm,
+    justifyContent: 'center',
+    paddingHorizontal: theme.spacing.xs,
   },
   legalText: {
     ...theme.typography.caption,
-    color: theme.colors.surfaceMuted,
+    color: theme.colors.inkSecondary,
     textDecorationLine: 'underline',
   },
   close: {
     alignSelf: 'flex-start',
     paddingVertical: theme.spacing.sm,
   },
+  closeRight: {
+    alignSelf: 'flex-end',
+  },
   closeText: {
     ...theme.typography.bodyStrong,
-    color: theme.colors.surface,
+    color: theme.colors.inkSecondary,
   },
   kicker: {
     ...theme.typography.caption,
@@ -461,11 +626,82 @@ const styles = StyleSheet.create({
   },
   title: {
     ...theme.typography.display,
-    color: theme.colors.surface,
+    color: theme.colors.inkPrimary,
   },
   support: {
     ...theme.typography.body,
-    color: theme.colors.surfaceMuted,
+    color: theme.colors.inkSecondary,
+  },
+  benefits: {
+    gap: theme.spacing.sm,
+  },
+  funnelStage: {
+    flexGrow: 1,
+    gap: theme.spacing.lg,
+  },
+  benefitsTitle: {
+    ...theme.typography.section,
+    color: theme.colors.inkPrimary,
+  },
+  benefitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  featureCard: {
+    minHeight: theme.spacing.xl * 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+  },
+  benefitText: {
+    ...theme.typography.body,
+    color: theme.colors.inkSecondary,
+  },
+  funnelTimeline: {
+    gap: theme.spacing.md,
+    padding: theme.spacing.lg,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radius.card,
+    backgroundColor: theme.colors.surface,
+  },
+  funnelTimelineItem: {
+    gap: theme.spacing.xs,
+  },
+  funnelTimelineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.md,
+  },
+  funnelMarker: {
+    width: theme.spacing.xl + theme.spacing.xs,
+    height: theme.spacing.xl + theme.spacing.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.accentSoft,
+  },
+  funnelStepCopy: {
+    flex: 1,
+    gap: theme.spacing.xs,
+  },
+  funnelDate: {
+    ...theme.typography.caption,
+    color: theme.colors.accent,
+  },
+  funnelDetail: {
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
+  },
+  timelineRule: {
+    width: 1,
+    height: theme.spacing.md,
+    marginLeft: theme.spacing.md + theme.spacing.xs,
+    backgroundColor: theme.colors.border,
   },
   card: {
     backgroundColor: theme.colors.surface,
@@ -478,6 +714,34 @@ const styles = StyleSheet.create({
   },
   cardOn: {
     borderColor: theme.colors.accent,
+    borderWidth: 2,
+    backgroundColor: theme.colors.accentSoft,
+  },
+  planCardTop: {
+    minHeight: theme.spacing.xl + theme.spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  planTitleRow: {
+    minHeight: theme.spacing.xl + theme.spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  selectedMark: {
+    width: theme.spacing.xl,
+    height: theme.spacing.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.surface,
+  },
+  selectedMarkOn: {
+    borderColor: theme.colors.accent,
+    backgroundColor: theme.colors.accent,
   },
   badge: {
     alignSelf: 'flex-start',
@@ -491,7 +755,7 @@ const styles = StyleSheet.create({
     color: theme.colors.inkPrimary,
   },
   cardTitle: {
-    ...theme.typography.section,
+    ...theme.typography.title,
     color: theme.colors.inkPrimary,
   },
   price: {
@@ -502,9 +766,19 @@ const styles = StyleSheet.create({
     ...theme.typography.body,
     color: theme.colors.inkSecondary,
   },
+  renewalDisclosure: {
+    ...theme.typography.caption,
+    color: theme.colors.inkSecondary,
+    textTransform: 'none',
+  },
+  eligibilityNote: {
+    ...theme.typography.caption,
+    color: theme.colors.inkSecondary,
+    textTransform: 'none',
+  },
   notice: {
     ...theme.typography.body,
-    color: theme.colors.surface,
+    color: theme.colors.inkPrimary,
   },
   spacer: {
     flex: 1,
@@ -524,7 +798,7 @@ const styles = StyleSheet.create({
   secure: {
     textAlign: 'center',
     ...theme.typography.caption,
-    color: theme.colors.surfaceMuted,
+    color: theme.colors.inkSecondary,
   },
   pressed: {
     transform: [{ scale: 0.97 }],

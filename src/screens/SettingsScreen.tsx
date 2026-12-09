@@ -1,7 +1,6 @@
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useState } from 'react';
 import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -173,16 +172,16 @@ export function SettingsScreen({ navigation }: Props) {
           <Ionicons name="chevron-back" size={theme.typography.section.fontSize} color={theme.colors.inkPrimary} />
         </TouchableOpacity>
         {premium !== null ? (
-          <LinearGradient
-            colors={[theme.colors.proGold, theme.colors.accent]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.hero}
-          >
-            <Text style={styles.heroTitle}>ArtBlock Pro</Text>
-            <Text style={styles.heroSubtitle}>
-              {premium ? 'ArtBlock Pro is active' : 'Unlock every theme and keep creating.'}
-            </Text>
+          <View style={styles.hero}>
+            <View style={styles.heroCopy}>
+              <Text style={styles.heroEyebrow}>{premium ? 'YOUR MEMBERSHIP' : 'ARTBLOCK PRO'}</Text>
+              <Text style={styles.heroTitle}>{premium ? 'You’re all set' : 'Make room to draw'}</Text>
+              <Text style={styles.heroSubtitle}>
+                {premium
+                  ? 'Your Pro tools are ready whenever inspiration strikes.'
+                  : 'All prompt packs, photo references, and unlimited tracing.'}
+              </Text>
+            </View>
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel={premium ? 'Manage Subscription' : 'Upgrade Now'}
@@ -192,7 +191,7 @@ export function SettingsScreen({ navigation }: Props) {
             >
               <Text style={styles.upgradeText}>{premium ? 'Manage Subscription' : 'Upgrade to Pro'}</Text>
             </TouchableOpacity>
-          </LinearGradient>
+          </View>
         ) : null}
       </View>
       <ScrollView
@@ -203,28 +202,34 @@ export function SettingsScreen({ navigation }: Props) {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.card}>
-          {ACCOUNT_ROWS.map((row, index) => (
-            <SettingsRow
-              key={row.label}
-              icon={row.icon}
-              label={row.label}
-              last={index === ACCOUNT_ROWS.length - 1}
-              onPress={() => onRow(row.action)}
-            />
-          ))}
+        <View style={styles.group}>
+          <Text style={styles.groupLabel}>Account</Text>
+          <View style={styles.card}>
+            {ACCOUNT_ROWS.map((row, index) => (
+              <SettingsRow
+                key={row.label}
+                icon={row.icon}
+                label={row.label}
+                last={index === ACCOUNT_ROWS.length - 1}
+                onPress={() => onRow(row.action)}
+              />
+            ))}
+          </View>
         </View>
 
-        <View style={styles.card}>
-          {HELP_ROWS.map((row, index) => (
-            <SettingsRow
-              key={row.label}
-              icon={row.icon}
-              label={row.label}
-              last={index === HELP_ROWS.length - 1}
-              onPress={() => onRow(row.action)}
-            />
-          ))}
+        <View style={styles.group}>
+          <Text style={styles.groupLabel}>Help & feedback</Text>
+          <View style={styles.card}>
+            {HELP_ROWS.map((row, index) => (
+              <SettingsRow
+                key={row.label}
+                icon={row.icon}
+                label={row.label}
+                last={index === HELP_ROWS.length - 1}
+                onPress={() => onRow(row.action)}
+              />
+            ))}
+          </View>
         </View>
 
         <View style={styles.group}>
@@ -289,7 +294,7 @@ const styles = StyleSheet.create({
   content: {
     paddingTop: theme.spacing.xl,
     paddingHorizontal: theme.spacing.lg,
-    gap: theme.spacing.xl,
+    gap: theme.spacing.lg,
   },
   back: {
     width: theme.spacing.xl + theme.spacing.md,
@@ -301,39 +306,55 @@ const styles = StyleSheet.create({
     ...theme.shadows.studioCard,
   },
   hero: {
+    borderWidth: 1,
+    borderColor: theme.colors.inkPrimary,
+    backgroundColor: theme.colors.inkPrimary,
     borderRadius: theme.radius.card,
-    padding: theme.spacing.lg,
-    gap: theme.spacing.sm,
+    padding: theme.spacing.xl,
+    gap: theme.spacing.md,
+  },
+  heroCopy: {
+    gap: theme.spacing.xs,
+  },
+  heroEyebrow: {
+    ...theme.typography.caption,
+    alignSelf: 'flex-start',
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: theme.spacing.xs / 2,
+    borderRadius: theme.spacing.xs,
+    backgroundColor: theme.colors.accent,
+    color: theme.colors.surface,
   },
   heroTitle: {
     ...theme.typography.title,
-    color: theme.colors.inkPrimary,
+    color: theme.colors.surface,
   },
   heroSubtitle: {
     ...theme.typography.body,
-    color: theme.colors.inkPrimary,
+    color: theme.colors.surfaceMuted,
   },
   upgrade: {
-    marginTop: theme.spacing.sm,
-    minHeight: theme.spacing.xl * 2,
+    width: '100%',
+    height: theme.spacing.xl * 2 + theme.spacing.xs / 2,
     borderRadius: theme.radius.button,
-    backgroundColor: theme.colors.surface,
+    backgroundColor: theme.colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: theme.spacing.lg,
   },
   upgradeText: {
     ...theme.typography.bodyStrong,
-    color: theme.colors.inkPrimary,
+    color: theme.colors.surface,
   },
   card: {
+    borderWidth: 1,
+    borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radius.card,
     overflow: 'hidden',
-    ...theme.shadows.studioCard,
   },
   group: {
-    gap: theme.spacing.md,
+    gap: theme.spacing.sm,
   },
   groupLabel: {
     ...theme.typography.body,

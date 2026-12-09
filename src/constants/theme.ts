@@ -30,6 +30,7 @@ export const radius = {
 export const typography = {
   display: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 28, fontWeight: '700' },
   title: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 24, fontWeight: '700' },
+  roulettePrompt: { fontFamily: 'PatrickHand_400Regular', fontSize: 30, lineHeight: 36 },
   section: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 18, fontWeight: '600' },
   body: { fontFamily: 'Inter_400Regular', fontSize: 16 },
   bodyStrong: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 16, fontWeight: '700' },
