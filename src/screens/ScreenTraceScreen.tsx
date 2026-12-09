@@ -5,7 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Image, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { theme } from '../constants/theme';
@@ -13,7 +13,6 @@ import type { RootStackParamList } from '../navigation/types';
 import {
   markFreeTraceUsed,
   markTraceCompleted,
-  requestReviewAfterFirstTrace,
 } from '../storage/preferences';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ScreenTrace'>;
@@ -31,12 +30,23 @@ export function ScreenTraceScreen({ navigation, route }: Props) {
   const brightnessModule = useRef<BrightnessModule | null>(null);
   const previousBrightness = useRef<number | null>(null);
   const allowLeave = useRef(false);
+  const traceStartedAtRef = useRef(Date.now());
+  const hasInteractedRef = useRef(false);
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
   const savedX = useSharedValue(0);
   const savedY = useSharedValue(0);
+
+  const markInteracted = useCallback(() => {
+    hasInteractedRef.current = true;
+  }, []);
+
+  const shouldConfirmExit = useCallback(() => {
+    const elapsed = Date.now() - traceStartedAtRef.current;
+    return hasInteractedRef.current || elapsed >= 10_000;
+  }, []);
 
   const referenceUris =
     route.params.mode === 'spread' && route.params.slots?.length
@@ -54,6 +64,7 @@ export function ScreenTraceScreen({ navigation, route }: Props) {
     })
     .onEnd(() => {
       savedScale.value = scale.value;
+      runOnJS(markInteracted)();
     });
   const pan = Gesture.Pan()
     .enabled(!isLocked)
@@ -64,6 +75,7 @@ export function ScreenTraceScreen({ navigation, route }: Props) {
     .onEnd(() => {
       savedX.value = translateX.value;
       savedY.value = translateY.value;
+      runOnJS(markInteracted)();
     });
   const gesture = Gesture.Simultaneous(pinch, pan);
   const referenceStyle = useAnimatedStyle(() => ({
@@ -77,6 +89,7 @@ export function ScreenTraceScreen({ navigation, route }: Props) {
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      traceStartedAtRef.current = Date.now();
       void markFreeTraceUsed().catch((cause: unknown) => {
         console.warn('Screen trace usage could not be recorded.', cause);
       });
@@ -116,17 +129,25 @@ export function ScreenTraceScreen({ navigation, route }: Props) {
 
   useEffect(() => {
     const unsubscribe = navigation.addListener('beforeRemove', (event) => {
-      if (allowLeave.current || finished) return;
+      if (allowLeave.current || finished || !shouldConfirmExit()) return;
       event.preventDefault();
       setExitAsk(true);
     });
     return unsubscribe;
-  }, [finished, navigation]);
+  }, [finished, navigation, shouldConfirmExit]);
 
   const leaveScreen = () => {
     setExitAsk(false);
     allowLeave.current = true;
     navigation.navigate('Studio');
+  };
+
+  const handleExitPress = () => {
+    if (!finished && shouldConfirmExit()) {
+      setExitAsk(true);
+      return;
+    }
+    leaveScreen();
   };
 
   const finishDrawing = async () => {
@@ -136,9 +157,6 @@ export function ScreenTraceScreen({ navigation, route }: Props) {
     try {
       await markTraceCompleted();
       setFinished(true);
-      void requestReviewAfterFirstTrace().catch((cause: unknown) => {
-        console.warn('Store review could not be requested after the first trace.', cause);
-      });
     } catch (cause: unknown) {
       console.warn('Screen trace completion could not be saved.', cause);
       setError('Your progress could not be saved. Please try again.');
@@ -158,32 +176,28 @@ export function ScreenTraceScreen({ navigation, route }: Props) {
       ]}
     >
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Exit drawing"
-          onPress={() => setExitAsk(true)}
-          style={styles.exitButton}
-        >
-          <Ionicons name="close-outline" size={theme.typography.section.fontSize} color={theme.colors.inkPrimary} />
-          <Text style={styles.exitLabel}>Exit</Text>
-        </Pressable>
-        <Text style={styles.heading}>Screen Mode</Text>
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityLabel={isLocked ? 'Unlock image' : 'Lock image'}
-          accessibilityState={{ checked: isLocked }}
-          onPress={() => setIsLocked((locked) => !locked)}
-          style={[styles.lockButton, isLocked && styles.lockButtonOn]}
-        >
-          <Ionicons
-            name={isLocked ? 'lock-closed' : 'lock-open-outline'}
-            size={theme.typography.body.fontSize}
-            color={isLocked ? theme.colors.surface : theme.colors.inkPrimary}
-          />
-          <Text style={[styles.lockLabel, isLocked && styles.lockLabelOn]}>
-            {isLocked ? 'Locked' : 'Unlock'}
-          </Text>
-        </Pressable>
+        <View style={styles.headerLeft}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Exit drawing"
+            onPress={handleExitPress}
+            style={styles.exitButton}
+          >
+            <Ionicons name="chevron-back" size={theme.typography.title.fontSize} color={theme.colors.inkPrimary} />
+          </Pressable>
+        </View>
+        <Text numberOfLines={1} style={styles.heading}>Screen Mode</Text>
+        <View style={styles.headerRight}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Finish drawing"
+            disabled={saving || finished}
+            onPress={() => void finishDrawing()}
+            style={({ pressed }) => [styles.finishButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.finishText}>{saving ? 'Saving…' : 'Finish'}</Text>
+          </Pressable>
+        </View>
       </View>
 
       <View style={styles.instructions}>
@@ -227,31 +241,50 @@ export function ScreenTraceScreen({ navigation, route }: Props) {
       </View>
 
       <View style={styles.controls}>
-        <View style={styles.opacityHeading}>
-          <View style={styles.opacityLabelGroup}>
-            <Ionicons name="contrast-outline" size={theme.typography.body.fontSize} color={theme.colors.inkPrimary} />
-            <Text style={styles.opacityLabel}>Opacity</Text>
+        <View style={styles.controlHeader}>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel={isLocked ? 'Unlock image' : 'Lock image'}
+            accessibilityState={{ checked: isLocked }}
+            onPress={() => {
+              markInteracted();
+              setIsLocked((locked) => !locked);
+            }}
+            style={[styles.lockButton, isLocked && styles.lockButtonOn]}
+          >
+            <Ionicons
+              name={isLocked ? 'lock-closed' : 'lock-open-outline'}
+              size={theme.typography.body.fontSize}
+              color={isLocked ? theme.colors.surface : theme.colors.inkPrimary}
+            />
+            <Text style={[styles.lockLabel, isLocked && styles.lockLabelOn]}>Lock</Text>
+          </Pressable>
+          <View style={styles.opacityHeading}>
+            <View style={styles.opacityLabelGroup}>
+              <Ionicons
+                name="contrast-outline"
+                size={theme.typography.body.fontSize}
+                color={theme.colors.inkPrimary}
+              />
+              <Text style={styles.opacityLabel}>Opacity</Text>
+            </View>
+            <Text style={styles.percent}>{Math.round(opacity * 100)}%</Text>
           </View>
-          <Text style={styles.percent}>{Math.round(opacity * 100)}%</Text>
         </View>
         <Slider
           accessibilityLabel="Reference image opacity"
           minimumValue={0.1}
           maximumValue={1}
+          step={0.01}
           value={opacity}
-          onValueChange={setOpacity}
+          onValueChange={(next) => {
+            markInteracted();
+            setOpacity(next);
+          }}
           minimumTrackTintColor={theme.colors.accent}
           maximumTrackTintColor={theme.colors.border}
           thumbTintColor={theme.colors.inkPrimary}
         />
-        <Pressable
-          accessibilityRole="button"
-          disabled={saving || finished}
-          onPress={() => void finishDrawing()}
-          style={({ pressed }) => [styles.finishButton, pressed && styles.pressed]}
-        >
-          <Text style={styles.finishText}>{saving ? 'Saving…' : 'Finish Drawing'}</Text>
-        </Pressable>
       </View>
 
       <Modal visible={exitAsk} transparent animationType="fade" onRequestClose={() => setExitAsk(false)}>
@@ -295,30 +328,39 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.lg,
   },
   header: {
-    minHeight: theme.spacing.xl,
+    minHeight: theme.spacing.xl + theme.spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  exitButton: {
-    minWidth: theme.spacing.xl,
-    minHeight: theme.spacing.xl,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.xs,
+  headerLeft: {
+    flex: 1,
+    alignItems: 'flex-start',
   },
-  exitLabel: {
-    ...theme.typography.caption,
-    color: theme.colors.inkSecondary,
+  headerRight: {
+    flex: 1,
+    alignItems: 'flex-end',
+  },
+  exitButton: {
+    width: theme.spacing.xl + theme.spacing.md,
+    height: theme.spacing.xl + theme.spacing.md,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
   },
   heading: {
     ...theme.typography.section,
     color: theme.colors.inkPrimary,
+    textAlign: 'center',
+  },
+  controlHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.md,
   },
   lockButton: {
     minWidth: theme.spacing.xl,
-    minHeight: theme.spacing.xl,
-    paddingHorizontal: theme.spacing.sm,
+    minHeight: theme.spacing.xl + theme.spacing.xs,
+    paddingHorizontal: theme.spacing.md - theme.spacing.xs,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -395,9 +437,11 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surface,
   },
   opacityHeading: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: theme.spacing.sm,
   },
   opacityLabelGroup: {
     flexDirection: 'row',
@@ -413,11 +457,12 @@ const styles = StyleSheet.create({
     color: theme.colors.inkPrimary,
   },
   finishButton: {
-    minHeight: theme.spacing.xl + theme.spacing.md,
+    minHeight: theme.spacing.xl + theme.spacing.sm,
+    paddingHorizontal: theme.spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: theme.radius.button,
-    backgroundColor: theme.colors.accent,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.inkPrimary,
   },
   finishText: {
     ...theme.typography.bodyStrong,

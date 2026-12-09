@@ -1,126 +1,148 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { theme } from '../constants/theme';
-import { type RouletteSelection, type RouletteTheme } from '../data/roulettePrompts';
+import {
+  rouletteIdeas,
+  type RouletteIdea,
+  type RouletteTheme,
+} from '../data/roulettePrompts';
 
 type Slot = 'style' | 'subject';
-type Reel = Slot | 'both';
+type ReelItems = RouletteIdea[];
 
-type PromptPick = {
-  theme: RouletteTheme;
-  value: string;
-};
-
-const REEL_ROW_HEIGHT = theme.spacing.xl * 3;
-const REEL_STEP_DURATIONS = [45, 50, 60, 75, 95, 125, 165, 215, 275, 340] as const;
+const REEL_ROW_HEIGHT = theme.spacing.xl * 3 + theme.spacing.xs;
+const REEL_ITEM_COUNT = 24;
+const STYLE_SPIN_DURATION = theme.spacing.xl * 60 + theme.spacing.xl * 2;
+const SUBJECT_SPIN_DURATION = STYLE_SPIN_DURATION + theme.spacing.xl * 25;
+const FALLBACK_IDEAS = rouletteIdeas.filter((idea) => !idea.theme.isPro);
 
 type Props = {
   activeThemes: readonly RouletteTheme[];
-  onSelectionChange: (selection: RouletteSelection | null) => void;
+  preferredThemeId?: RouletteTheme['id'] | null;
+  onSelectionChange: (selection: RouletteIdea | null) => void;
   onRollingChange?: (rolling: boolean) => void;
 };
 
-function randomPick(
-  themes: readonly RouletteTheme[],
-  slot: Slot,
-  current: PromptPick | null,
-): PromptPick | null {
-  const candidates = themes.flatMap((promptTheme) =>
-    promptTheme[slot === 'style' ? 'styles' : 'subjects'].map((value) => ({
-      theme: promptTheme,
-      value,
-    })),
-  );
-  if (candidates.length === 0) return null;
-  const alternatives = candidates.filter(
-    (candidate) =>
-      candidate.value !== current?.value || candidate.theme.id !== current.theme.id,
-  );
-  const choices = alternatives.length > 0 ? alternatives : candidates;
+function randomPick(ideas: readonly RouletteIdea[], currentId?: string): RouletteIdea | null {
+  if (ideas.length === 0) return null;
+  const alternatives = ideas.filter((idea) => idea.id !== currentId);
+  const choices = alternatives.length > 0 ? alternatives : ideas;
   return choices[Math.floor(Math.random() * choices.length)] ?? null;
 }
 
-function reelSequence(
-  themes: readonly RouletteTheme[],
-  slot: Slot,
-  current: PromptPick | null,
-  finalPick: PromptPick,
-): PromptPick[] {
-  const intermediateCount = REEL_STEP_DURATIONS.length - 1;
-  const sequence = current ? [current] : [finalPick];
-  for (let index = 0; index < intermediateCount; index += 1) {
-    const next = randomPick(themes, slot, sequence[sequence.length - 1] ?? null);
-    if (next) sequence.push(next);
+function makeSequence(ideas: readonly RouletteIdea[], finalPick: RouletteIdea): ReelItems {
+  const sequence: RouletteIdea[] = [];
+  let currentId = finalPick.id;
+  for (let index = 0; index < REEL_ITEM_COUNT - 1; index += 1) {
+    const next = randomPick(ideas, currentId) ?? finalPick;
+    sequence.push(next);
+    currentId = next.id;
   }
   sequence.push(finalPick);
   return sequence;
 }
 
-function runAnimation(animation: Animated.CompositeAnimation): Promise<boolean> {
+function animate(animation: Animated.CompositeAnimation): Promise<boolean> {
   return new Promise((resolve) => {
     animation.start(({ finished }) => resolve(finished));
   });
 }
 
-export function IdeaRoulette({ activeThemes, onSelectionChange, onRollingChange }: Props) {
-  const [stylePick, setStylePick] = useState<PromptPick | null>(() =>
-    randomPick(activeThemes, 'style', null),
+export function IdeaRoulette({
+  activeThemes,
+  preferredThemeId,
+  onSelectionChange,
+  onRollingChange,
+}: Props) {
+  const activeThemeIds = useMemo(
+    () => new Set(activeThemes.map((promptTheme) => promptTheme.id)),
+    [activeThemes],
   );
-  const [subjectPick, setSubjectPick] = useState<PromptPick | null>(() =>
-    randomPick(activeThemes, 'subject', null),
+  const activeIdeas = useMemo(() => {
+    const filtered = rouletteIdeas.filter((idea) => activeThemeIds.has(idea.theme.id));
+    if (filtered.length > 0) return filtered;
+    return FALLBACK_IDEAS.length > 0 ? FALLBACK_IDEAS : rouletteIdeas;
+  }, [activeThemeIds]);
+  const [selection, setSelection] = useState<RouletteIdea | null>(() =>
+    randomPick(activeIdeas),
   );
-  const [rollingSlot, setRollingSlot] = useState<Reel | null>(null);
-  const rollingRef = useRef(false);
-  const mountedRef = useRef(true);
-  const timeoutRefs = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const stopReelRefs = useRef<Array<() => void>>([]);
-  const activeAnimationsRef = useRef(new Set<Animated.CompositeAnimation>());
-  const stylePickRef = useRef(stylePick);
-  const subjectPickRef = useRef(subjectPick);
-  const [styleReelItems, setStyleReelItems] = useState<PromptPick[]>(stylePick ? [stylePick] : []);
-  const [subjectReelItems, setSubjectReelItems] = useState<PromptPick[]>(subjectPick ? [subjectPick] : []);
+  const [styleHeld, setStyleHeld] = useState(false);
+  const [subjectHeld, setSubjectHeld] = useState(false);
+  const [rolling, setRolling] = useState(false);
+  const [styleItems, setStyleItems] = useState<ReelItems>(selection ? [selection] : []);
+  const [subjectItems, setSubjectItems] = useState<ReelItems>(selection ? [selection] : []);
   const styleOffset = useRef(new Animated.Value(0)).current;
   const subjectOffset = useRef(new Animated.Value(0)).current;
+  const selectionRef = useRef(selection);
+  const rollingRef = useRef(false);
+  const stopRequestedRef = useRef(false);
+  const rollingTargetRef = useRef<RouletteIdea | null>(null);
+  const spinningSlotsRef = useRef<Slot[]>([]);
+  const activeAnimationsRef = useRef(new Set<Animated.CompositeAnimation>());
+  const mountedRef = useRef(true);
+
+  const lastSyncedPreferredRef = useRef<RouletteTheme['id'] | null | undefined>(preferredThemeId);
 
   useEffect(() => {
-    stylePickRef.current = stylePick;
-    subjectPickRef.current = subjectPick;
-  }, [stylePick, subjectPick]);
+    selectionRef.current = selection;
+  }, [selection]);
 
   useEffect(() => {
-    const isActive = (pick: PromptPick | null) =>
-      pick && activeThemes.some((promptTheme) => promptTheme.id === pick.theme.id);
-    if (!isActive(stylePickRef.current)) {
-      const next = randomPick(activeThemes, 'style', stylePickRef.current);
-      stylePickRef.current = next;
-      setStylePick(next);
-      setStyleReelItems(next ? [next] : []);
-      styleOffset.setValue(0);
+    const selectionValid = Boolean(selection && activeThemeIds.has(selection.theme.id));
+    const preferredChanged =
+      Boolean(preferredThemeId) &&
+      preferredThemeId !== lastSyncedPreferredRef.current &&
+      activeThemeIds.has(preferredThemeId!);
+    lastSyncedPreferredRef.current = preferredThemeId;
+
+    if (selectionValid && !preferredChanged) return;
+
+    const pool = preferredChanged
+      ? activeIdeas.filter((idea) => idea.theme.id === preferredThemeId)
+      : activeIdeas;
+    const next = randomPick(pool.length > 0 ? pool : activeIdeas, selection?.id);
+    if (!next) return;
+
+    activeAnimationsRef.current.forEach((animation) => animation.stop());
+    activeAnimationsRef.current.clear();
+    styleOffset.stopAnimation();
+    subjectOffset.stopAnimation();
+    rollingTargetRef.current = null;
+    spinningSlotsRef.current = [];
+    stopRequestedRef.current = false;
+    if (rollingRef.current) {
+      rollingRef.current = false;
+      setRolling(false);
+      onRollingChange?.(false);
     }
-    if (!isActive(subjectPickRef.current)) {
-      const next = randomPick(activeThemes, 'subject', subjectPickRef.current);
-      subjectPickRef.current = next;
-      setSubjectPick(next);
-      setSubjectReelItems(next ? [next] : []);
-      subjectOffset.setValue(0);
+
+    if (!activeIdeas.some((idea) => idea.style === selection?.style)) {
+      setStyleHeld(false);
     }
-  }, [activeThemes, styleOffset, subjectOffset]);
+    if (!activeIdeas.some((idea) => idea.subject === selection?.subject)) {
+      setSubjectHeld(false);
+    }
+
+    selectionRef.current = next;
+    setSelection(next);
+    setStyleItems([next]);
+    setSubjectItems([next]);
+    styleOffset.setValue(0);
+    subjectOffset.setValue(0);
+  }, [activeIdeas, activeThemeIds, onRollingChange, preferredThemeId, selection, styleOffset, subjectOffset]);
 
   useEffect(() => {
-    onSelectionChange(
-      stylePick && subjectPick ? { style: stylePick.value, subject: subjectPick.value } : null,
-    );
-  }, [onSelectionChange, stylePick, subjectPick]);
+    onSelectionChange(selection);
+  }, [onSelectionChange, selection]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      timeoutRefs.current.forEach(clearTimeout);
-      stopReelRefs.current = [];
       activeAnimationsRef.current.forEach((animation) => animation.stop());
       activeAnimationsRef.current.clear();
       styleOffset.stopAnimation();
@@ -128,381 +150,491 @@ export function IdeaRoulette({ activeThemes, onSelectionChange, onRollingChange 
     };
   }, [styleOffset, subjectOffset]);
 
-  const roll = useCallback(
-    (reel: Reel) => {
-      if (rollingRef.current || activeThemes.length === 0) return;
+  const finishRoll = useCallback((finalPick: RouletteIdea) => {
+    selectionRef.current = finalPick;
+    setSelection(finalPick);
+    setStyleItems([finalPick]);
+    setSubjectItems([finalPick]);
+    styleOffset.setValue(0);
+    subjectOffset.setValue(0);
+    rollingTargetRef.current = null;
+    spinningSlotsRef.current = [];
+    stopRequestedRef.current = false;
+    rollingRef.current = false;
+    setRolling(false);
+    onRollingChange?.(false);
+  }, [onRollingChange, styleOffset, subjectOffset]);
 
-      const finalStyle =
-        reel === 'subject'
-          ? stylePickRef.current
-          : randomPick(activeThemes, 'style', stylePickRef.current);
-      const finalSubject =
-        reel === 'style'
-          ? subjectPickRef.current
-          : randomPick(activeThemes, 'subject', subjectPickRef.current);
-      if ((reel !== 'subject' && !finalStyle) || (reel !== 'style' && !finalSubject)) return;
+  const settleReel = useCallback((offset: Animated.Value, target: number) => {
+    const spring = Animated.spring(offset, {
+      toValue: target,
+      tension: 210,
+      friction: 12,
+      useNativeDriver: true,
+    });
+    activeAnimationsRef.current.add(spring);
+    return animate(spring).then((finished) => {
+      activeAnimationsRef.current.delete(spring);
+      return finished;
+    });
+  }, []);
 
-      rollingRef.current = true;
-      setRollingSlot(reel);
-      onRollingChange?.(true);
-      let reelsRunning = (reel === 'both' ? 2 : 1);
-      const schedule = (callback: () => void, delay: number) => {
-        const timeout = setTimeout(() => {
-          timeoutRefs.current = timeoutRefs.current.filter((item) => item !== timeout);
-          callback();
-        }, delay);
-        timeoutRefs.current.push(timeout);
-        return timeout;
-      };
-      const finishReel = () => {
-        reelsRunning -= 1;
-        if (reelsRunning === 0 && mountedRef.current) {
-          rollingRef.current = false;
-          stopReelRefs.current = [];
-          setRollingSlot(null);
-          onRollingChange?.(false);
-        }
-      };
+  const runReel = useCallback(
+    async (slot: Slot, items: ReelItems, duration: number): Promise<boolean> => {
+      const offset = slot === 'style' ? styleOffset : subjectOffset;
+      const target = -REEL_ROW_HEIGHT * (items.length - 1);
+      const spin = Animated.timing(offset, {
+        toValue: target,
+        duration,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      });
+      activeAnimationsRef.current.add(spin);
+      const spun = await animate(spin);
+      activeAnimationsRef.current.delete(spin);
+      if (!spun || stopRequestedRef.current || !mountedRef.current) return false;
 
-      const runReel = (
-        slot: Slot,
-        finalPick: PromptPick,
-        sequence: PromptPick[],
-        offset: Animated.Value,
-        setItems: (items: PromptPick[]) => void,
-        startDelay: number,
-      ) => {
-        let stopRequested = false;
-        let currentIndex = 0;
-        let landedPick = finalPick;
-        const stopReel = () => {
-          stopRequested = true;
-        };
-        stopReelRefs.current.push(stopReel);
-        setItems(sequence);
-        offset.setValue(0);
+      const bounce = Animated.timing(offset, {
+        toValue: target - theme.spacing.xs,
+        duration: theme.spacing.xl * 4,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      });
+      activeAnimationsRef.current.add(bounce);
+      const bounced = await animate(bounce);
+      activeAnimationsRef.current.delete(bounce);
+      if (!bounced || stopRequestedRef.current || !mountedRef.current) return false;
 
-        void (async () => {
-          if (startDelay > 0) {
-            await new Promise<void>((resolve) => {
-              schedule(resolve, startDelay);
-            });
-          } else {
-            await new Promise<void>((resolve) => {
-              schedule(resolve, 0);
-            });
-          }
-
-          if (!mountedRef.current) return;
-          for (let index = 1; index < sequence.length; index += 1) {
-            if (stopRequested) break;
-            const animation = Animated.timing(offset, {
-              toValue: -REEL_ROW_HEIGHT * index,
-              duration:
-                REEL_STEP_DURATIONS[Math.min(index - 1, REEL_STEP_DURATIONS.length - 1)],
-              easing: Easing.linear,
-              useNativeDriver: true,
-            });
-            activeAnimationsRef.current.add(animation);
-            const finished = await runAnimation(animation);
-            activeAnimationsRef.current.delete(animation);
-            if (!finished) {
-              if (mountedRef.current) {
-                stopReelRefs.current = stopReelRefs.current.filter((item) => item !== stopReel);
-                finishReel();
-              }
-              return;
-            }
-            if (!mountedRef.current) return;
-            currentIndex = index;
-            if (stopRequested) break;
-            if (Platform.OS !== 'web') {
-              void Haptics.selectionAsync().catch(() => undefined);
-            }
-          }
-
-          if (!mountedRef.current) return;
-          if (stopRequested) {
-            landedPick = sequence[currentIndex] ?? finalPick;
-          } else {
-            currentIndex = sequence.length - 1;
-          }
-          const targetOffset = -REEL_ROW_HEIGHT * currentIndex;
-          const overshoot = Animated.timing(offset, {
-            toValue: targetOffset - theme.spacing.xs,
-            duration: theme.spacing.xl * 3,
-            easing: Easing.out(Easing.quad),
-            useNativeDriver: true,
-          });
-          activeAnimationsRef.current.add(overshoot);
-          const overshootFinished = await runAnimation(overshoot);
-          activeAnimationsRef.current.delete(overshoot);
-          if (!overshootFinished) {
-            if (mountedRef.current) {
-              stopReelRefs.current = stopReelRefs.current.filter((item) => item !== stopReel);
-              finishReel();
-            }
-            return;
-          }
-          if (!mountedRef.current) return;
-
-          const settle = Animated.spring(offset, {
-            toValue: targetOffset,
-            tension: 180,
-            friction: 9,
-            useNativeDriver: true,
-          });
-          activeAnimationsRef.current.add(settle);
-          const settleFinished = await runAnimation(settle);
-          activeAnimationsRef.current.delete(settle);
-          if (!settleFinished) {
-            if (mountedRef.current) {
-              stopReelRefs.current = stopReelRefs.current.filter((item) => item !== stopReel);
-              finishReel();
-            }
-            return;
-          }
-          if (!mountedRef.current) return;
-
-          if (slot === 'style') {
-            stylePickRef.current = landedPick;
-            setStylePick(landedPick);
-          } else {
-            subjectPickRef.current = landedPick;
-            setSubjectPick(landedPick);
-          }
-          if (Platform.OS !== 'web') {
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-          }
-          stopReelRefs.current = stopReelRefs.current.filter((item) => item !== stopReel);
-          finishReel();
-        })();
-      };
-
-      if (reel !== 'subject' && finalStyle) {
-        runReel(
-          'style',
-          finalStyle,
-          reelSequence(activeThemes, 'style', stylePickRef.current, finalStyle),
-          styleOffset,
-          setStyleReelItems,
-          0,
-        );
+      const settled = await settleReel(offset, target);
+      if (!settled || stopRequestedRef.current || !mountedRef.current) return false;
+      if (Platform.OS !== 'web') {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
       }
-      if (reel !== 'style' && finalSubject) {
-        runReel(
-          'subject',
-          finalSubject,
-          reelSequence(activeThemes, 'subject', subjectPickRef.current, finalSubject),
-          subjectOffset,
-          setSubjectReelItems,
-          reel === 'both' ? theme.spacing.xl * 5 : 0,
-        );
-      }
+      return true;
     },
-    [activeThemes, onRollingChange, styleOffset, subjectOffset],
+    [settleReel, styleOffset, subjectOffset],
   );
 
   const stopRolling = useCallback(() => {
-    stopReelRefs.current.forEach((stopReel) => stopReel());
-  }, []);
+    const finalPick = rollingTargetRef.current;
+    if (!finalPick || !rollingRef.current) return;
+    stopRequestedRef.current = true;
+    activeAnimationsRef.current.forEach((animation) => animation.stop());
+    activeAnimationsRef.current.clear();
 
-  const styleTint = stylePick?.theme.headerTint ?? theme.colors.surfaceMuted;
-  const subjectTint = subjectPick?.theme.headerTint ?? theme.colors.surfaceMuted;
-  const hasThemes = activeThemes.length > 0;
+    const tasks = spinningSlotsRef.current.map((slot) => {
+      const offset = slot === 'style' ? styleOffset : subjectOffset;
+      const items = slot === 'style' ? styleItems : subjectItems;
+      const target = -REEL_ROW_HEIGHT * (items.length - 1);
+      return settleReel(offset, target);
+    });
+    void Promise.all(tasks).then(() => {
+      if (mountedRef.current) finishRoll(finalPick);
+    });
+    if (Platform.OS !== 'web') {
+      void Haptics.selectionAsync().catch(() => undefined);
+    }
+  }, [finishRoll, settleReel, styleItems, styleOffset, subjectItems, subjectOffset]);
+
+  const spin = useCallback(async () => {
+    if (rollingRef.current || (styleHeld && subjectHeld)) return;
+    const current = selectionRef.current;
+    const filteredCandidates = activeIdeas.filter(
+      (idea) =>
+        (!styleHeld || idea.style === current?.style) &&
+        (!subjectHeld || idea.subject === current?.subject),
+    );
+    const candidates = filteredCandidates.length > 0 ? filteredCandidates : activeIdeas;
+    const finalPick = randomPick(candidates, current?.id);
+    if (!finalPick) return;
+
+    const sequence = makeSequence(candidates, finalPick);
+    const spinningSlots: Slot[] = [];
+    if (!styleHeld) {
+      setStyleItems(sequence);
+      styleOffset.setValue(0);
+      spinningSlots.push('style');
+    } else {
+      setStyleItems(current ? [current] : [finalPick]);
+      styleOffset.setValue(0);
+    }
+    if (!subjectHeld) {
+      setSubjectItems(sequence);
+      subjectOffset.setValue(0);
+      spinningSlots.push('subject');
+    } else {
+      setSubjectItems(current ? [current] : [finalPick]);
+      subjectOffset.setValue(0);
+    }
+
+    if (spinningSlots.length === 0) return;
+    rollingRef.current = true;
+    stopRequestedRef.current = false;
+    rollingTargetRef.current = finalPick;
+    spinningSlotsRef.current = spinningSlots;
+    setRolling(true);
+    onRollingChange?.(true);
+    if (Platform.OS !== 'web') {
+      void Haptics.selectionAsync().catch(() => undefined);
+    }
+
+    const runs = spinningSlots.map((slot) =>
+      runReel(
+        slot,
+        sequence,
+        slot === 'subject' && spinningSlots.includes('style')
+          ? SUBJECT_SPIN_DURATION
+          : STYLE_SPIN_DURATION,
+      ),
+    );
+    await Promise.all(runs);
+    if (!mountedRef.current || stopRequestedRef.current) return;
+    finishRoll(finalPick);
+  }, [
+    activeIdeas,
+    finishRoll,
+    onRollingChange,
+    runReel,
+    styleHeld,
+    styleOffset,
+    subjectHeld,
+    subjectOffset,
+  ]);
+
+  const selectedStyle = selection?.style ?? FALLBACK_IDEAS[0]?.style ?? 'Minimal Line Art';
+  const selectedSubject = selection?.subject ?? FALLBACK_IDEAS[0]?.subject ?? 'Familiar Cat';
 
   return (
-    <View style={styles.container}>
-      <SlotCard
-        label="STYLE / VIBE"
-        pick={stylePick}
-        reelItems={styleReelItems}
-        offset={styleOffset}
-        tint={styleTint}
-        disabled={!hasThemes || rollingSlot !== null}
-        onPress={() => roll('style')}
-      />
-      <SlotCard
-        label="SUBJECT"
-        pick={subjectPick}
-        reelItems={subjectReelItems}
-        offset={subjectOffset}
-        tint={subjectTint}
-        disabled={!hasThemes || rollingSlot !== null}
-        onPress={() => roll('subject')}
-      />
+    <View style={styles.console}>
+      <View style={styles.consoleHeader}>
+        <View>
+          <Text style={styles.consoleEyebrow}>IDEA ROULETTE</Text>
+          <Text style={styles.consoleTitle}>Pick your next sketch</Text>
+        </View>
+        <View style={styles.readyIndicator}>
+          <View style={[styles.readyDot, rolling && styles.readyDotActive]} />
+          <Text style={styles.readyText}>{rolling ? 'SPINNING' : 'READY'}</Text>
+        </View>
+      </View>
+
+      <View style={styles.drums}>
+        <SlotDrum
+          label="STYLE"
+          value={selectedStyle}
+          slot="style"
+          items={styleItems}
+          offset={styleOffset}
+          held={styleHeld}
+          disabled={rolling}
+          onToggleHold={() => setStyleHeld((held) => !held)}
+        />
+        <SlotDrum
+          label="SUBJECT"
+          value={selectedSubject}
+          slot="subject"
+          items={subjectItems}
+          offset={subjectOffset}
+          held={subjectHeld}
+          disabled={rolling}
+          onToggleHold={() => setSubjectHeld((held) => !held)}
+        />
+      </View>
+
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={rollingSlot ? 'Stop rolling prompts' : 'Roll Prompt'}
-        accessibilityHint="Spins both prompt slots"
-        disabled={!hasThemes}
-        onPress={rollingSlot ? stopRolling : () => roll('both')}
-        style={({ pressed }) => [styles.rollButton, pressed && styles.rollButtonPressed]}
+        accessibilityLabel={rolling ? 'Stop slot machine' : 'Spin slot machine'}
+        accessibilityHint={
+          styleHeld && subjectHeld
+            ? 'Unlock at least one reel before spinning'
+            : 'Spin the unlocked prompt reels'
+        }
+        accessibilityState={{ disabled: !rolling && styleHeld && subjectHeld }}
+        disabled={!rolling && styleHeld && subjectHeld}
+        onPress={rolling ? stopRolling : () => void spin()}
+        style={({ pressed }) => [
+          styles.spinButton,
+          rolling && styles.stopButton,
+          pressed && styles.spinButtonPressed,
+          !rolling && styleHeld && subjectHeld && styles.spinButtonDisabled,
+        ]}
       >
         <Ionicons
-          name={rollingSlot ? 'stop-circle-outline' : 'play-circle-outline'}
-          size={theme.typography.body.fontSize}
+          name={rolling ? 'stop' : 'play'}
+          size={theme.typography.section.fontSize}
           color={theme.colors.surface}
         />
-        <Text style={styles.rollText}>{rollingSlot ? 'Stop' : 'Roll Prompt'}</Text>
+        <Text style={styles.spinButtonText}>{rolling ? 'STOP' : 'SPIN'}</Text>
+        {!rolling ? <Text style={styles.spinHint}>LET'S DRAW</Text> : null}
       </Pressable>
     </View>
   );
 }
 
-function SlotCard({
+function SlotDrum({
   label,
-  pick,
-  reelItems,
+  value,
+  slot,
+  items,
   offset,
-  tint,
+  held,
   disabled,
-  onPress,
+  onToggleHold,
 }: {
   label: string;
-  pick: PromptPick | null;
-  reelItems: PromptPick[];
+  value: string;
+  slot: Slot;
+  items: ReelItems;
   offset: Animated.Value;
-  tint: string;
+  held: boolean;
   disabled: boolean;
-  onPress: () => void;
+  onToggleHold: () => void;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label}: ${pick?.value ?? 'no theme selected'}. Tap to re-roll.`}
-      accessibilityHint={`Re-rolls only the ${label.toLowerCase()} slot`}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
-    >
-      <View style={styles.cardHeader}>
-        <View style={[styles.themeRail, { backgroundColor: tint }]} />
-        <View style={styles.headerCopy}>
-          <Text style={styles.headerLabel}>{label}</Text>
-          <Text style={styles.themeLabel}>{pick?.theme.name ?? 'Choose a theme'}</Text>
+    <View style={[styles.drum, held && styles.drumHeld]}>
+      <View style={styles.drumHeader}>
+        <View style={styles.drumLabelGroup}>
+          <View style={[styles.drumMarker, held && styles.drumMarkerHeld]} />
+          <Text style={styles.drumLabel}>{label}</Text>
         </View>
-        <View style={styles.rerollHint}>
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityLabel={`${held ? 'Unlock' : 'Hold'} ${label.toLowerCase()} reel`}
+          accessibilityState={{ checked: held, disabled }}
+          disabled={disabled}
+          onPress={onToggleHold}
+          style={({ pressed }) => [
+            styles.holdButton,
+            held && styles.holdButtonOn,
+            pressed && !disabled && styles.holdButtonPressed,
+          ]}
+        >
           <Ionicons
-            name="refresh-outline"
-            size={theme.typography.caption.fontSize}
-            color={theme.colors.inkSecondary}
+            name={held ? 'lock-closed' : 'hand-left-outline'}
+            size={theme.typography.caption.fontSize - 1}
+            color={held ? theme.colors.surface : theme.colors.inkPrimary}
           />
-          <Text style={styles.hintText}>Re-roll</Text>
-        </View>
+          <Text numberOfLines={1} style={[styles.holdText, held && styles.holdTextOn]}>
+            {held ? 'LOCKED' : 'HOLD'}
+          </Text>
+        </Pressable>
       </View>
-      <View style={styles.cardBody}>
-        <View style={styles.reelWindow}>
-          <Animated.View style={[styles.reelStrip, { transform: [{ translateY: offset }] }]}>
-            {reelItems.map((item, index) => (
+      <View style={styles.reelViewport}>
+        <Animated.View style={[styles.reelStrip, { transform: [{ translateY: offset }] }]}>
+          {(items.length > 0 ? items : []).map((idea, index) => (
+            <View key={`${idea.id}-${index}`} style={styles.reelRow}>
               <Text
-                key={`${item.theme.id}-${item.value}-${index}`}
-                accessibilityLiveRegion={index === reelItems.length - 1 ? 'polite' : undefined}
                 numberOfLines={2}
-                style={styles.promptText}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={styles.reelText}
               >
-                {item.value}
+                {slot === 'style' ? idea.style : idea.subject}
               </Text>
-            ))}
-            {reelItems.length === 0 ? (
-              <Text numberOfLines={2} style={styles.promptText}>
-                {pick?.value ?? 'Choose a theme'}
+            </View>
+          ))}
+          {items.length === 0 ? (
+            <View style={styles.reelRow}>
+              <Text
+                numberOfLines={2}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={styles.reelText}
+              >
+                {value}
               </Text>
-            ) : null}
-          </Animated.View>
-        </View>
+            </View>
+          ) : null}
+        </Animated.View>
+        <LinearGradient
+          pointerEvents="none"
+          colors={[theme.colors.surface, theme.colors.transparent]}
+          style={styles.reelFadeTop}
+        />
+        <LinearGradient
+          pointerEvents="none"
+          colors={[theme.colors.transparent, theme.colors.surface]}
+          style={styles.reelFadeBottom}
+        />
       </View>
-    </Pressable>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  console: {
+    padding: theme.spacing.md,
+    gap: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.inkSecondary,
+    borderRadius: theme.radius.card,
+    backgroundColor: theme.colors.inkPrimary,
+  },
+  consoleHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: theme.spacing.sm,
   },
-  card: {
-    minHeight: theme.spacing.xl * 6 - theme.spacing.md,
-    overflow: 'hidden',
-    borderWidth: theme.spacing.xs / 4,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.card,
-    backgroundColor: theme.colors.surface,
+  consoleEyebrow: {
+    ...theme.typography.caption,
+    color: theme.colors.accent,
   },
-  cardPressed: {
-    borderColor: theme.colors.inkSecondary,
+  consoleTitle: {
+    ...theme.typography.section,
+    color: theme.colors.surface,
   },
-  cardHeader: {
-    minHeight: theme.spacing.xl + theme.spacing.md,
-    paddingHorizontal: theme.spacing.md,
+  readyIndicator: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.md,
-    borderBottomWidth: theme.spacing.xs / 4,
-    borderBottomColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-  },
-  themeRail: {
-    width: theme.spacing.xs,
-    alignSelf: 'stretch',
-    borderRadius: theme.radius.pill,
-  },
-  headerCopy: {
-    flex: 1,
     gap: theme.spacing.xs,
   },
-  headerLabel: {
+  readyDot: {
+    width: theme.spacing.xs + 2,
+    height: theme.spacing.xs + 2,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.success,
+  },
+  readyDotActive: {
+    backgroundColor: theme.colors.accent,
+  },
+  readyText: {
+    ...theme.typography.caption,
+    color: theme.colors.surfaceMuted,
+  },
+  drums: {
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+  },
+  drum: {
+    flex: 1,
+    minWidth: 0,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.surface,
+  },
+  drumHeld: {
+    borderWidth: 1.5,
+    borderColor: theme.colors.accent,
+  },
+  drumHeader: {
+    minHeight: theme.spacing.xl + theme.spacing.sm + theme.spacing.xs,
+    paddingHorizontal: theme.spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: theme.spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.colors.border,
+  },
+  drumLabelGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.xs,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  drumMarker: {
+    width: theme.spacing.xs,
+    height: theme.spacing.xs,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.inkSecondary,
+  },
+  drumMarkerHeld: {
+    backgroundColor: theme.colors.accent,
+  },
+  drumLabel: {
     ...theme.typography.caption,
     color: theme.colors.inkPrimary,
+    flexShrink: 1,
   },
-  themeLabel: {
-    ...theme.typography.caption,
-    color: theme.colors.inkSecondary,
-    textTransform: 'none',
-  },
-  rerollHint: {
+  holdButton: {
+    minHeight: theme.spacing.xl,
+    paddingHorizontal: theme.spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.xs,
+    gap: theme.spacing.xs / 2,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.surfaceMuted,
+    flexShrink: 0,
   },
-  hintText: {
+  holdButtonOn: {
+    backgroundColor: theme.colors.inkPrimary,
+  },
+  holdButtonPressed: {
+    opacity: 0.72,
+  },
+  holdText: {
     ...theme.typography.caption,
-    color: theme.colors.inkSecondary,
+    color: theme.colors.inkPrimary,
+    fontSize: theme.typography.caption.fontSize - theme.spacing.xs / 2,
   },
-  cardBody: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.md - theme.spacing.xs,
+  holdTextOn: {
+    color: theme.colors.surface,
   },
-  reelWindow: {
+  reelViewport: {
     height: REEL_ROW_HEIGHT,
     overflow: 'hidden',
+    justifyContent: 'flex-start',
+    backgroundColor: theme.colors.surface,
   },
   reelStrip: {
     alignItems: 'stretch',
   },
-  promptText: {
+  reelRow: {
     height: REEL_ROW_HEIGHT,
-    textAlignVertical: 'center',
-    ...theme.typography.roulettePrompt,
-    color: theme.colors.inkPrimary,
+    paddingHorizontal: theme.spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  rollButton: {
-    width: '100%',
-    height: theme.spacing.xl * 2 + theme.spacing.xs / 2,
+  reelText: {
+    ...theme.typography.roulettePrompt,
+    fontSize: theme.typography.roulettePrompt.fontSize - theme.spacing.sm,
+    lineHeight: theme.typography.roulettePrompt.lineHeight - theme.spacing.sm - 2,
+    color: theme.colors.inkPrimary,
+    textAlign: 'center',
+  },
+  reelFadeTop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: theme.spacing.sm,
+  },
+  reelFadeBottom: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: theme.spacing.sm,
+  },
+  spinButton: {
+    minHeight: theme.spacing.xl * 2,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: theme.spacing.sm,
     borderRadius: theme.radius.button,
-    backgroundColor: theme.colors.inkPrimary,
+    backgroundColor: theme.colors.accent,
   },
-  rollButtonPressed: {
+  stopButton: {
     backgroundColor: theme.colors.inkSecondary,
-    transform: [{ scale: 0.99 }],
   },
-  rollText: {
+  spinButtonPressed: {
+    transform: [{ scale: 0.985 }],
+  },
+  spinButtonDisabled: {
+    opacity: 0.5,
+  },
+  spinButtonText: {
     ...theme.typography.bodyStrong,
     color: theme.colors.surface,
+    letterSpacing: theme.spacing.xs / 2,
+  },
+  spinHint: {
+    ...theme.typography.caption,
+    color: theme.colors.surface,
+    opacity: 0.9,
   },
 });

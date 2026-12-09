@@ -1,6 +1,7 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useCameraPermissions } from 'expo-camera';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { Image as ExpoImage } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { usePostHog } from 'posthog-react-native';
 import { useEffect, useRef, useState } from 'react';
@@ -64,13 +65,23 @@ function purchaseWasCancelled(error: unknown): boolean {
   );
 }
 
-function purchaseErrorMessage(error: unknown): string {
+function purchaseErrorMessage(error: unknown, fallback = 'The purchase could not be completed right now. Please try again.'): string {
   if (error && typeof error === 'object' && 'message' in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === 'string' && message.trim()) return message;
+    const message = String((error as { message?: unknown }).message ?? '').trim();
+    const upper = message.toUpperCase();
+    if (
+      upper.includes('SINGLETON') ||
+      upper.includes('NOT CONFIGURED') ||
+      upper.includes('NO STORE PRODUCT') ||
+      upper.includes('NO LIFETIME STORE PRODUCT') ||
+      upper.includes('NETWORK') ||
+      upper.includes('OFFLINE')
+    ) {
+      return fallback;
+    }
+    if (message && !upper.includes('ERROR') && message.length < 140) return message;
   }
-  if (error instanceof Error && error.message) return error.message;
-  return 'The purchase did not go through.';
+  return fallback;
 }
 
 export function PaywallScreen({ navigation, route }: Props) {
@@ -111,7 +122,8 @@ export function PaywallScreen({ navigation, route }: Props) {
       if (!active) return;
       setTracesCompleted(count);
       if (isPreviewDevice()) return;
-      if (!purchasesModule.default.isConfigured()) return;
+      const configured = await purchasesModule.default.isConfigured();
+      if (!configured) return;
       const offerings = await purchasesModule.default.getOfferings();
       const packages = offerings.current?.availablePackages ?? [];
       const findPackage = (identifier: string, productId: string) =>
@@ -123,7 +135,6 @@ export function PaywallScreen({ navigation, route }: Props) {
       setLifetimePackage(findPackage(PACKAGE_LIFETIME, PROD_ID_LIFETIME));
     })().catch((cause: unknown) => {
       console.warn('Paywall plan prices could not be loaded.', cause);
-      if (active) setNotice('Plan prices could not be loaded. Please try again later.');
     });
     return () => {
       active = false;
@@ -187,11 +198,13 @@ export function PaywallScreen({ navigation, route }: Props) {
       }
 
       const selected = plan === 'weekly' ? weeklyPackage : annualPackage;
-      if (!selected) {
-        throw new Error('No store product');
-      }
       const purchases = await import('react-native-purchases');
       const Purchases = purchases.default;
+      const configured = await Purchases.isConfigured();
+      if (!configured || !selected) {
+        setNotice('Store plans are currently unavailable. Please check your connection and try again.');
+        return;
+      }
       const result = await Purchases.purchasePackage(selected);
       if (!result.customerInfo.entitlements.active.pro) {
         Alert.alert('Purchase Error', 'ArtBlock Pro is not active on this purchase.');
@@ -226,8 +239,13 @@ export function PaywallScreen({ navigation, route }: Props) {
         await enterTrace();
         return;
       }
-      if (!lifetimePackage) throw new Error('No lifetime store product');
       const purchases = await import('react-native-purchases');
+      const configured = await purchases.default.isConfigured();
+      if (!configured || !lifetimePackage) {
+        setOfferModal(false);
+        setNotice('Store plans are currently unavailable. Please check your connection and try again.');
+        return;
+      }
       await purchases.default.purchasePackage(lifetimePackage);
       await grantPremium();
       setPremium(true);
@@ -251,7 +269,16 @@ export function PaywallScreen({ navigation, route }: Props) {
     setPurchasing(true);
     setNotice(null);
     try {
+      if (isPreviewDevice()) {
+        setNotice('Restore Purchases runs on iOS with an active App Store account.');
+        return;
+      }
       const purchases = await import('react-native-purchases');
+      const configured = await purchases.default.isConfigured();
+      if (!configured) {
+        setNotice('Restore is unavailable while offline. Please check your connection and try again.');
+        return;
+      }
       const info = await purchases.default.restorePurchases();
       if (!info.entitlements.active.pro) {
         setNotice('No active purchases were found.');
@@ -262,7 +289,9 @@ export function PaywallScreen({ navigation, route }: Props) {
       await enterTrace();
     } catch (error) {
       if (purchaseWasCancelled(error)) return;
-      setNotice(purchaseErrorMessage(error));
+      setNotice(
+        purchaseErrorMessage(error, 'We could not restore purchases right now. Please try again.'),
+      );
     } finally {
       setPurchasing(false);
     }
@@ -306,10 +335,23 @@ export function PaywallScreen({ navigation, route }: Props) {
     setPlan(next);
   };
 
-  const annualPrice = annualPackage ? `${annualPackage.product.priceString} / year` : 'Loading annual price…';
+  const annualPrice = annualPackage
+    ? `${annualPackage.product.priceString} / year`
+    : '$29.99 / year';
   const weeklyPrice = weeklyPackage
     ? `${weeklyPackage.product.priceString} / week`
-    : 'Loading weekly price…';
+    : '$6.99 / week';
+  const annualWeeklyPrice =
+    annualPackage?.product.pricePerWeekString ?? '$0.58 / week';
+  const annualSavings =
+    annualPackage && weeklyPackage && weeklyPackage.product.price > 0
+      ? Math.max(
+          0,
+          Math.round(
+            (1 - annualPackage.product.price / (weeklyPackage.product.price * 52)) * 100,
+          ),
+        )
+      : 91;
   const selectedPackage = plan === 'weekly' ? weeklyPackage : annualPackage;
 
   return (
@@ -345,11 +387,13 @@ export function PaywallScreen({ navigation, route }: Props) {
       ) : null}
       {route.params.flow === 'onboarding' && funnelStep === 0 ? (
         <View style={styles.funnelStage}>
-          <Text style={styles.kicker}>ARTBLOCK PRO · MADE FOR PAPER</Text>
-          <Text style={styles.title}>Draw any reference onto real paper.</Text>
-          <Text style={styles.support}>
-            Keep the reference on your screen and follow the lines on your page, at your own pace.
-          </Text>
+          <View style={styles.headerCopy}>
+            <Text style={styles.kicker}>ARTBLOCK PRO · MADE FOR PAPER</Text>
+            <Text style={styles.title}>Draw any reference onto real paper.</Text>
+            <Text style={styles.support}>
+              Keep the reference on your screen and follow the lines on your page, at your own pace.
+            </Text>
+          </View>
           <View style={styles.benefits}>
             {ONBOARDING_FEATURES.map((feature) => (
               <View key={feature.label} style={styles.featureCard}>
@@ -374,11 +418,13 @@ export function PaywallScreen({ navigation, route }: Props) {
       ) : null}
       {route.params.flow === 'onboarding' && funnelStep === 1 ? (
         <View style={styles.funnelStage}>
-          <Text style={styles.kicker}>YOUR FIRST THREE DAYS</Text>
-          <Text style={styles.title}>Try Pro with a clear timeline.</Text>
-          <Text style={styles.support}>
-            Start with full access. You can cancel any time before the trial ends.
-          </Text>
+          <View style={styles.headerCopy}>
+            <Text style={styles.kicker}>YOUR FIRST THREE DAYS</Text>
+            <Text style={styles.title}>Try Pro with a clear timeline.</Text>
+            <Text style={styles.support}>
+              Start with full access. You can cancel any time before the trial ends.
+            </Text>
+          </View>
           <View style={styles.funnelTimeline}>
             {TRIAL_STEPS.map((step, index) => (
               <View key={step.date} style={styles.funnelTimelineItem}>
@@ -411,11 +457,20 @@ export function PaywallScreen({ navigation, route }: Props) {
       ) : null}
       {route.params.flow !== 'onboarding' || funnelStep === 2 ? (
         <>
-      <Text style={styles.kicker}>Premium</Text>
-      <Text style={styles.title}>Keep every idea you spin</Text>
-      <Text style={styles.support}>
-        Choose the plan that gives you room to keep making.
-      </Text>
+      <ExpoImage
+        accessibilityIgnoresInvertColors
+        source={require('../../assets/onboarding/finished-sketchbook.jpg')}
+        style={styles.paywallHero}
+        contentFit="cover"
+        transition={250}
+      />
+      <View style={styles.headerCopy}>
+        <Text style={styles.kicker}>ARTBLOCK PRO</Text>
+        <Text style={styles.title}>Keep every idea you spin</Text>
+        <Text style={styles.support}>
+          Choose the plan that gives you room to keep making.
+        </Text>
+      </View>
       <View style={styles.benefits}>
         <Text style={styles.benefitsTitle}>ArtBlock Pro includes</Text>
         {ONBOARDING_FEATURES.map(
@@ -451,12 +506,18 @@ export function PaywallScreen({ navigation, route }: Props) {
         <TrialIncludedBadge />
         <Text style={styles.cardTitle}>Annual</Text>
         <Text style={styles.price} numberOfLines={1} adjustsFontSizeToFit>{annualPrice}</Text>
+        <View style={styles.priceAnchor}>
+          <Text style={styles.priceEquivalent}>{annualWeeklyPrice}</Text>
+          <View style={styles.savingsBadge}>
+            <Text style={styles.savingsText}>Save {annualSavings}%</Text>
+          </View>
+        </View>
         <Text style={styles.eligibilityNote}>3-day trial available to eligible accounts.</Text>
         <Text style={styles.renewalDisclosure}>
           Includes 3-day free trial, then auto-renews annually. Cancel anytime.
         </Text>
         <TrialTimeline
-          annualRenewalPrice={annualPackage ? `${annualPackage.product.priceString} / year` : undefined}
+          annualRenewalPrice={annualPrice}
         />
       </Pressable>
 
@@ -483,15 +544,15 @@ export function PaywallScreen({ navigation, route }: Props) {
       <View style={styles.spacer} />
       <Pressable
         accessibilityRole="button"
-        disabled={purchasing || !selectedPackage}
+        disabled={purchasing}
         onPress={() => {
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
           void purchasePlan();
         }}
         style={({ pressed }) => [
           styles.primary,
-          (purchasing || !selectedPackage) && styles.disabled,
-          pressed && !purchasing && selectedPackage && styles.pressed,
+          purchasing && styles.disabled,
+          pressed && !purchasing && styles.pressed,
         ]}
       >
         <Text style={styles.primaryText}>
@@ -511,10 +572,28 @@ export function PaywallScreen({ navigation, route }: Props) {
         >
           <Text style={styles.legalText}>Restore Purchases</Text>
         </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="link" accessibilityLabel="Terms of Use" onPress={() => void Linking.openURL(TERMS_URL)} style={styles.legalAction}>
+        <TouchableOpacity
+          accessibilityRole="link"
+          accessibilityLabel="Terms of Use"
+          onPress={() =>
+            void Linking.openURL(TERMS_URL).catch(() =>
+              setNotice('Terms of Use could not be opened right now.'),
+            )
+          }
+          style={styles.legalAction}
+        >
           <Text style={styles.legalText}>Terms of Use</Text>
         </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="link" accessibilityLabel="Privacy Policy" onPress={() => void Linking.openURL(PRIVACY_URL)} style={styles.legalAction}>
+        <TouchableOpacity
+          accessibilityRole="link"
+          accessibilityLabel="Privacy Policy"
+          onPress={() =>
+            void Linking.openURL(PRIVACY_URL).catch(() =>
+              setNotice('Privacy Policy could not be opened right now.'),
+            )
+          }
+          style={styles.legalAction}
+        >
           <Text style={styles.legalText}>Privacy Policy</Text>
         </TouchableOpacity>
       </View>
@@ -564,7 +643,7 @@ export function PaywallScreen({ navigation, route }: Props) {
                   ? 'Working…'
                   : lifetimePackage
                     ? `Purchase forever · ${lifetimePackage.product.priceString}`
-                    : 'Loading lifetime price…'}
+                    : 'Purchase forever · $49.99 one-time'}
               </Text>
             </Pressable>
             <Pressable
@@ -590,7 +669,10 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingBottom: theme.spacing.xl,
     paddingHorizontal: theme.spacing.lg,
-    gap: theme.spacing.xl,
+    gap: theme.spacing.md,
+  },
+  headerCopy: {
+    gap: theme.spacing.xs,
   },
   legalRow: {
     flexDirection: 'row',
@@ -658,6 +740,7 @@ const styles = StyleSheet.create({
     borderBottomColor: theme.colors.border,
   },
   benefitText: {
+    flex: 1,
     ...theme.typography.body,
     color: theme.colors.inkSecondary,
   },
@@ -745,22 +828,47 @@ const styles = StyleSheet.create({
   },
   badge: {
     alignSelf: 'flex-start',
-    backgroundColor: theme.colors.accentSoft,
+    backgroundColor: theme.colors.accent,
     borderRadius: theme.radius.pill,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.xs,
   },
   badgeText: {
     ...theme.typography.caption,
-    color: theme.colors.inkPrimary,
+    color: theme.colors.surface,
   },
   cardTitle: {
     ...theme.typography.title,
     color: theme.colors.inkPrimary,
   },
+  paywallHero: {
+    width: '100%',
+    height: theme.spacing.xl * 7,
+    borderRadius: theme.radius.card,
+    backgroundColor: theme.colors.surfaceMuted,
+  },
   price: {
     ...theme.typography.display,
     color: theme.colors.inkPrimary,
+  },
+  priceAnchor: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  priceEquivalent: {
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkSecondary,
+  },
+  savingsBadge: {
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: theme.spacing.xs / 2,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.accent,
+  },
+  savingsText: {
+    ...theme.typography.caption,
+    color: theme.colors.surface,
   },
   cardMeta: {
     ...theme.typography.body,
@@ -793,7 +901,7 @@ const styles = StyleSheet.create({
   },
   primaryText: {
     ...theme.typography.bodyStrong,
-    color: theme.colors.inkPrimary,
+    color: theme.colors.surface,
   },
   secure: {
     textAlign: 'center',
@@ -840,7 +948,7 @@ const styles = StyleSheet.create({
   },
   modalPrimaryText: {
     ...theme.typography.bodyStrong,
-    color: theme.colors.inkPrimary,
+    color: theme.colors.surface,
   },
   modalSecondary: {
     alignItems: 'center',

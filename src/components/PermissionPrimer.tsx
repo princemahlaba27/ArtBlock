@@ -73,7 +73,7 @@ const styles = StyleSheet.create({
   },
   primaryText: {
     ...theme.typography.bodyStrong,
-    color: theme.colors.inkPrimary,
+    color: theme.colors.surface,
   },
   link: {
     minHeight: theme.spacing.xl + theme.spacing.lg,

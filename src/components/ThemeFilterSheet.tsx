@@ -42,7 +42,7 @@ export function ThemeFilterSheet({
             <View style={styles.headingCopy}>
               <Text style={styles.title}>Choose themes</Text>
               <Text numberOfLines={2} style={styles.subtitle}>
-                Choose what appears on your prompt reel.
+                Choose what appears on your prompt reel (at least 1 active).
               </Text>
             </View>
             <Pressable
@@ -58,10 +58,12 @@ export function ThemeFilterSheet({
             {rouletteThemes.map((promptTheme, index) => {
               const isLocked = promptTheme.isPro && !isPremium;
               const isEnabled = activeThemeIds.includes(promptTheme.id);
+              const isOnlyActive = isEnabled && activeThemeIds.length <= 1;
               return (
                 <Pressable
                   accessibilityRole="switch"
                   accessibilityLabel={`${promptTheme.name}${isLocked ? ', Pro' : ''}`}
+                  accessibilityHint={isOnlyActive ? 'At least one theme stays active' : undefined}
                   accessibilityState={{ checked: isEnabled, disabled: false }}
                   aria-checked={isEnabled}
                   key={promptTheme.id}
@@ -70,7 +72,7 @@ export function ThemeFilterSheet({
                 >
                   <View style={styles.themeNameGroup}>
                     <View style={[styles.themeDot, { backgroundColor: promptTheme.headerTint }]} />
-                    <Text style={styles.themeName}>{promptTheme.name}</Text>
+                    <Text numberOfLines={1} style={styles.themeName}>{promptTheme.name}</Text>
                     {isLocked ? (
                       <View style={styles.proPill}>
                         <Text style={styles.proText}>PRO</Text>
@@ -81,6 +83,7 @@ export function ThemeFilterSheet({
                     style={[
                       styles.toggleTrack,
                       isEnabled && styles.toggleTrackOn,
+                      isOnlyActive && styles.toggleTrackLocked,
                     ]}
                   >
                     <View style={styles.toggleThumb} />
@@ -141,8 +144,8 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.xs,
   },
   closeButton: {
-    width: theme.spacing.xl,
-    height: theme.spacing.xl,
+    width: theme.spacing.xl + theme.spacing.sm + theme.spacing.xs,
+    height: theme.spacing.xl + theme.spacing.sm + theme.spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: theme.radius.pill,
@@ -175,6 +178,9 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     backgroundColor: theme.colors.accent,
   },
+  toggleTrackLocked: {
+    opacity: 0.78,
+  },
   toggleThumb: {
     width: theme.spacing.md,
     height: theme.spacing.md,
@@ -183,18 +189,22 @@ const styles = StyleSheet.create({
   },
   themeNameGroup: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,
+    paddingRight: theme.spacing.sm,
   },
   themeDot: {
     width: theme.spacing.sm,
     height: theme.spacing.sm,
     borderRadius: theme.radius.pill,
+    flexShrink: 0,
   },
   themeName: {
     ...theme.typography.body,
     color: theme.colors.inkPrimary,
+    flexShrink: 1,
   },
   proPill: {
     paddingHorizontal: theme.spacing.sm,

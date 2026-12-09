@@ -17,7 +17,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, SvgXml } from 'react-native-svg';
 import Slider from '@react-native-community/slider';
@@ -98,8 +98,14 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
   const [focusLocked] = useState(true);
   const allowLeave = useRef(false);
   const recordingRef = useRef(false);
+  const hudStartedAtRef = useRef<number | null>(null);
+  const hasInteractedRef = useRef(false);
   const selectedModeRef = useRef<TraceMode | null>(null);
   selectedModeRef.current = selectedMode;
+
+  const markInteracted = useCallback(() => {
+    hasInteractedRef.current = true;
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -114,7 +120,11 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
   const showingHud = selectedMode === 'camera' && (isSimulator || Boolean(permission?.granted));
 
   useEffect(() => {
-    if (!showingHud) return;
+    if (!showingHud) {
+      hudStartedAtRef.current = null;
+      return;
+    }
+    hudStartedAtRef.current = Date.now();
     void markFreeTraceUsed();
   }, [showingHud]);
 
@@ -210,6 +220,7 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
     })
     .onEnd(() => {
       savedScale.value = scale.value;
+      runOnJS(markInteracted)();
     });
 
   const rotate = Gesture.Rotation()
@@ -219,6 +230,7 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
     })
     .onEnd(() => {
       savedRotation.value = rotation.value;
+      runOnJS(markInteracted)();
     });
 
   const drag = Gesture.Pan()
@@ -230,6 +242,7 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
     .onEnd(() => {
       savedX.value = translateX.value;
       savedY.value = translateY.value;
+      runOnJS(markInteracted)();
     });
 
   const gesture = Gesture.Simultaneous(pinch, rotate, drag);
@@ -313,13 +326,23 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
     }
   };
 
-  const leaveTrace = () => {
+  const leaveTrace = useCallback(() => {
     setExitAsk(false);
     allowLeave.current = true;
     navigation.navigate('Studio');
-  };
+  }, [navigation]);
+
+  const shouldConfirmExit = useCallback(() => {
+    if (!selectedModeRef.current) return false;
+    const elapsed = hudStartedAtRef.current ? Date.now() - hudStartedAtRef.current : 0;
+    return hasInteractedRef.current || elapsed >= 10_000;
+  }, []);
 
   const confirmExit = useCallback(() => {
+    if (!shouldConfirmExit()) {
+      leaveTrace();
+      return;
+    }
     if (Platform.OS === 'web') {
       setExitAsk(true);
       return;
@@ -328,16 +351,16 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
       { text: 'Keep Drawing', style: 'cancel' },
       { text: 'Exit', style: 'destructive', onPress: leaveTrace },
     ]);
-  }, [navigation]);
+  }, [leaveTrace, shouldConfirmExit]);
 
   useEffect(() => {
     const unsubscribe = navigation.addListener('beforeRemove', (event) => {
-      if (allowLeave.current || !selectedModeRef.current) return;
+      if (allowLeave.current || !shouldConfirmExit()) return;
       event.preventDefault();
       confirmExit();
     });
     return unsubscribe;
-  }, [confirmExit, navigation]);
+  }, [confirmExit, navigation, shouldConfirmExit]);
 
   const chooseTraceMode = (mode: TraceMode) => {
     if (mode === 'screen') {
@@ -591,23 +614,27 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
                 accessibilityState={{ checked: isLocked }}
                 onPress={() => {
                   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+                  markInteracted();
                   setIsLocked((value) => !value);
                 }}
                 style={styles.control}
               >
                 <LockIcon color={theme.colors.surface} closed={isLocked} />
-                <Text style={styles.controlLabel}>Lock</Text>
+                <Text numberOfLines={1} style={styles.controlLabel}>Lock</Text>
               </Pressable>
               <View accessibilityLabel={`Opacity ${Math.round(opacity * 100)} percent`} style={styles.control}>
                 <Ionicons name="contrast-outline" size={theme.typography.section.fontSize} color={theme.colors.surface} />
-                <Text style={styles.controlLabel}>Opacity</Text>
+                <Text numberOfLines={1} style={styles.controlLabel}>Opacity</Text>
               </View>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={recording ? 'Stop recording' : 'Record a short clip'}
                 accessibilityState={{ disabled: isSimulator || !cameraReady || capturing || recordRequested && !recording }}
                 disabled={isSimulator || !cameraReady || capturing || recordRequested && !recording}
-                onPress={toggleRecording}
+                onPress={() => {
+                  markInteracted();
+                  toggleRecording();
+                }}
                 style={[styles.control, recording && styles.controlRecording]}
               >
                 <Ionicons
@@ -615,24 +642,28 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
                   size={theme.typography.section.fontSize}
                   color={recording ? theme.colors.accent : theme.colors.surface}
                 />
-                <Text style={styles.controlLabel}>{recording ? 'Stop' : 'Record'}</Text>
+                <Text numberOfLines={1} style={styles.controlLabel}>{recording ? 'Stop' : 'Record'}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Flip camera"
                 accessibilityState={{ disabled: recording || capturing }}
                 disabled={recording || capturing}
-                onPress={toggleCameraFacing}
+                onPress={() => {
+                  markInteracted();
+                  toggleCameraFacing();
+                }}
                 style={styles.control}
               >
                 <Ionicons name="camera-reverse-outline" size={theme.typography.section.fontSize} color={theme.colors.surface} />
-                <Text style={styles.controlLabel}>Flip</Text>
+                <Text numberOfLines={1} style={styles.controlLabel}>Flip</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={flashMode === 'torch' ? 'Turn flash off' : 'Turn flash on'}
                 onPress={() => {
                   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                  markInteracted();
                   setFlashMode((value) => (value === 'torch' ? 'off' : 'torch'));
                 }}
                 style={[styles.control, flashMode === 'torch' && styles.controlOn]}
@@ -642,7 +673,7 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
                   size={theme.typography.section.fontSize}
                   color={flashMode === 'torch' ? theme.colors.proGold : theme.colors.surface}
                 />
-                <Text style={styles.controlLabel}>Flash</Text>
+                <Text numberOfLines={1} style={styles.controlLabel}>Flash</Text>
               </Pressable>
             </View>
             <View style={styles.sliderRow}>
@@ -651,8 +682,12 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
                 style={styles.slider}
                 minimumValue={0.1}
                 maximumValue={0.85}
+                step={0.01}
                 value={opacity}
-                onValueChange={setOpacity}
+                onValueChange={(next) => {
+                  markInteracted();
+                  setOpacity(next);
+                }}
                 minimumTrackTintColor={theme.colors.accent}
                 maximumTrackTintColor={theme.colors.inkSecondary}
                 thumbTintColor={theme.colors.surface}
@@ -671,6 +706,7 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
                     accessibilityState={{ selected }}
                     onPress={() => {
                       void Haptics.selectionAsync().catch(() => undefined);
+                      markInteracted();
                       setLineMode(traceMode.id);
                     }}
                     style={[styles.mode, selected && styles.modeOn]}
@@ -762,6 +798,7 @@ const styles = StyleSheet.create({
   },
   selectorBack: {
     alignSelf: 'flex-start',
+    minHeight: theme.spacing.xl + theme.spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.xs,
@@ -911,7 +948,7 @@ const styles = StyleSheet.create({
   },
   mode: {
     flex: 1,
-    minHeight: theme.spacing.lg,
+    minHeight: theme.spacing.xl + theme.spacing.sm,
     borderRadius: theme.radius.pill,
     backgroundColor: theme.colors.surfaceMuted,
     borderWidth: 1,
@@ -1026,6 +1063,8 @@ const styles = StyleSheet.create({
   },
   exitWrap: {
     ...StyleSheet.absoluteFill,
+    zIndex: 1000,
+    elevation: 12,
     justifyContent: 'center',
     padding: theme.spacing.lg,
     backgroundColor: theme.colors.hudDark,

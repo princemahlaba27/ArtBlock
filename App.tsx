@@ -17,7 +17,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import RootNavigator from './src/navigation/RootNavigator';
 import { POSTHOG_API_KEY, POSTHOG_HOST, initServices } from './src/services/analyticsAndBilling';
 import { bumpSession } from './src/storage/preferences';
-import { colors } from './src/theme/colors';
+import { theme } from './src/constants/theme';
 
 function LinkPurchasesIdentity() {
   const posthog = usePostHog();
@@ -69,10 +69,10 @@ export default function App() {
 const styles = StyleSheet.create({
   boot: {
     flex: 1,
-    backgroundColor: colors.canvas,
+    backgroundColor: theme.colors.background,
   },
   root: {
     flex: 1,
-    backgroundColor: colors.canvas,
+    backgroundColor: theme.colors.background,
   },
 });

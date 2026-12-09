@@ -14,9 +14,8 @@ import { grantPremium, isPremium } from '../storage/preferences';
 type Props = NativeStackScreenProps<RootStackParamList, 'Settings'>;
 type IonName = keyof typeof Ionicons.glyphMap;
 
-const ACCOUNT_ROWS: { icon: IonName; label: string; action: 'restore' | 'rate' }[] = [
+const ACCOUNT_ROWS: { icon: IonName; label: string; action: 'restore' }[] = [
   { icon: 'refresh', label: 'Restore Purchases', action: 'restore' },
-  { icon: 'star', label: 'Rate on App Store', action: 'rate' },
 ];
 
 const HELP_ROWS: { icon: IonName; label: string; action: 'feature' }[] = [
@@ -30,9 +29,6 @@ const LEGAL_ROWS: { icon: IonName; label: string; action: 'privacy' | 'terms' }[
 
 const FEATURE_EMAIL = 'princemahlaba27@gmail.com';
 const FEATURE_MAIL = `mailto:${FEATURE_EMAIL}?subject=${encodeURIComponent('ArtBlock Feature Request')}&body=${encodeURIComponent('Hi Khotso,\n\nI have a feature request for ArtBlock.\n')}`;
-
-/** Empty until ArtBlock has a real App Store id. Never fill this with a placeholder number. */
-const APP_STORE_ID = '';
 
 export function SettingsScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
@@ -50,7 +46,8 @@ export function SettingsScreen({ navigation }: Props) {
             return;
           }
           const purchases = await import('react-native-purchases');
-          if (!purchases.default.isConfigured()) {
+          const configured = await purchases.default.isConfigured();
+          if (!configured) {
             if (active) setPremium(localPremium);
             return;
           }
@@ -92,42 +89,27 @@ export function SettingsScreen({ navigation }: Props) {
 
   const restorePurchases = async () => {
     setNotice(null);
-    if (Platform.OS === 'web') {
-      setNotice('Restore runs on your phone.');
+    if (Platform.OS === 'web' || isPreviewDevice()) {
+      setNotice('Restore Purchases runs on iOS with an active App Store account.');
       return;
     }
     try {
       const purchases = await import('react-native-purchases');
+      const configured = await purchases.default.isConfigured();
+      if (!configured) {
+        setNotice('Restore is unavailable right now. Please check your connection and try again.');
+        return;
+      }
       const info = await purchases.default.restorePurchases();
       if (Object.keys(info.entitlements.active).length > 0) {
         await grantPremium();
         setPremium(true);
-      }
-    } catch {
-      setNotice('Restore did not finish.');
-    }
-  };
-
-  const rateApp = async () => {
-    setNotice(null);
-    try {
-      const storeReview = await import('expo-store-review');
-      if (await storeReview.isAvailableAsync()) {
-        await storeReview.requestReview();
+        setNotice('Your Pro access has been restored.');
         return;
       }
+      setNotice('No active purchases were found.');
     } catch {
-      // The native prompt is unavailable, so the alert below is the fallback.
-    }
-    if (!APP_STORE_ID) {
-      Alert.alert('Rate on App Store', 'ArtBlock does not have an App Store id yet.');
-      return;
-    }
-    const url = `https://apps.apple.com/app/id${APP_STORE_ID}?action=write-review`;
-    try {
-      await Linking.openURL(url);
-    } catch {
-      Alert.alert('Rate on App Store', APP_STORE_ID);
+      setNotice('We could not restore purchases right now. Please try again.');
     }
   };
 
@@ -148,10 +130,6 @@ export function SettingsScreen({ navigation }: Props) {
   const onRow = (action: string) => {
     if (action === 'restore') {
       void restorePurchases();
-      return;
-    }
-    if (action === 'rate') {
-      void rateApp();
       return;
     }
     if (action === 'feature') {

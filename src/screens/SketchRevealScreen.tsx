@@ -14,8 +14,8 @@ import {
   StyleSheet,
   Switch,
   Text,
-  TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import type { View as ViewType } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,7 +24,7 @@ import { SvgXml } from 'react-native-svg';
 import { PermissionPrimer } from '../components/PermissionPrimer';
 import { theme } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
-import { isPremium, requestReviewAfterFirstTrace, saveFeedback } from '../storage/preferences';
+import { isPremium, requestReviewAfterFirstTrace } from '../storage/preferences';
 import { deleteSketch, formatDuration, saveSketch } from '../storage/sketchbook';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Reveal'>;
@@ -67,6 +67,8 @@ function ReferenceArt({
 export function SketchRevealScreen({ navigation, route }: Props) {
   const posthog = usePostHog();
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const previewHeight = Math.min(400, Math.max(260, Math.round(height * 0.42)));
   const { title, photoUri } = route.params;
   const completedLiveTrace =
     !route.params.id && (route.params.seconds !== undefined || Boolean(route.params.svg));
@@ -83,10 +85,6 @@ export function SketchRevealScreen({ navigation, route }: Props) {
   const [saving, setSaving] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [askReview, setAskReview] = useState(false);
-  const [stars, setStars] = useState(0);
-  const [feedback, setFeedback] = useState('');
-  const [feedbackSent, setFeedbackSent] = useState(false);
   const [photoPrimer, setPhotoPrimer] = useState(false);
   const [rollSaved, setRollSaved] = useState(false);
   const [isPro, setIsPro] = useState(false);
@@ -101,7 +99,7 @@ export function SketchRevealScreen({ navigation, route }: Props) {
   const showWatermark = isPro ? includeBadge : true;
 
   useEffect(() => {
-    if (!completedLiveTrace) return;
+    if (!completedLiveTrace || Platform.OS === 'web') return;
     void requestReviewAfterFirstTrace().catch((cause: unknown) => {
       console.warn('Store review could not be requested after the first trace.', cause);
     });
@@ -158,7 +156,6 @@ export function SketchRevealScreen({ navigation, route }: Props) {
   };
 
   const markTraceShared = () => {
-    void requestReviewAfterFirstTrace();
     try {
       posthog.capture('trace_completed');
     } catch {
@@ -181,8 +178,6 @@ export function SketchRevealScreen({ navigation, route }: Props) {
       setSketchId((current) => current ?? record.id);
       setSavedUri(storedUri);
       setBanner(total === 1 ? 'Saved to My Sketchbook' : `${total} drawings saved`);
-      if (total === 1) setAskReview(true);
-      void requestReviewAfterFirstTrace();
       try {
         posthog.capture('trace_completed');
       } catch {
@@ -194,20 +189,6 @@ export function SketchRevealScreen({ navigation, route }: Props) {
     } finally {
       setSaving(false);
     }
-  };
-
-  const rate = (value: number) => {
-    setStars(value);
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-    if (value >= 5) setAskReview(false);
-  };
-
-  const sendFeedback = async () => {
-    const note = feedback.trim();
-    if (!note) return;
-    await saveFeedback(note, stars);
-    setFeedbackSent(true);
-    setAskReview(false);
   };
 
   const saveToRoll = async () => {
@@ -306,6 +287,7 @@ export function SketchRevealScreen({ navigation, route }: Props) {
       >
         <View style={styles.header}>
           <Pressable accessibilityRole="button" onPress={leaveToStudio} style={styles.back}>
+            <Ionicons name="chevron-back" size={theme.typography.section.fontSize} color={theme.colors.accent} />
             <Text style={styles.backText}>Back</Text>
           </Pressable>
           {sketchId ? (
@@ -320,8 +302,10 @@ export function SketchRevealScreen({ navigation, route }: Props) {
             </Pressable>
           ) : null}
         </View>
-        <Text style={styles.title}>{title}</Text>
-        <Text style={styles.time}>{timeLine}</Text>
+        <View style={styles.titleBlock}>
+          <Text style={styles.title}>{title}</Text>
+          <Text style={styles.time}>{timeLine}</Text>
+        </View>
         {completedLiveTrace ? (
           <View style={styles.completion}>
             <Ionicons
@@ -356,7 +340,7 @@ export function SketchRevealScreen({ navigation, route }: Props) {
         </View>
 
         <View
-          style={styles.preview}
+          style={[styles.preview, { height: previewHeight }]}
           onLayout={(event) => {
             const nextWidth = event.nativeEvent.layout.width;
             const nextHeight = event.nativeEvent.layout.height;
@@ -455,39 +439,6 @@ export function SketchRevealScreen({ navigation, route }: Props) {
           </Pressable>
         ) : null}
 
-        {askReview ? (
-          <View style={styles.banner}>
-            <Text style={styles.bannerText}>How did your first physical trace turn out?</Text>
-            <View style={styles.stars}>
-              {[1, 2, 3, 4, 5].map((value) => (
-                <Pressable key={value} accessibilityRole="button" onPress={() => void rate(value)}>
-                  <Text style={[styles.star, value <= stars && styles.starOn]}>{value <= stars ? '★' : '☆'}</Text>
-                </Pressable>
-              ))}
-            </View>
-            {stars > 0 && stars < 5 ? (
-              <>
-                <Text style={styles.help}>What can we make easier?</Text>
-                <TextInput
-                  value={feedback}
-                  onChangeText={setFeedback}
-                  placeholder="Tell us in a sentence"
-                  placeholderTextColor={theme.colors.inkSecondary}
-                  style={styles.input}
-                  multiline
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => void sendFeedback()}
-                  style={({ pressed }) => [styles.primary, pressed && styles.pressed]}
-                >
-                  <Text style={styles.primaryText}>Send</Text>
-                </Pressable>
-              </>
-            ) : null}
-          </View>
-        ) : null}
-        {feedbackSent ? <Text style={styles.help}>Thanks. We’ll use that.</Text> : null}
         <PermissionPrimer
           visible={photoPrimer}
           title="Save to your camera roll"
@@ -575,7 +526,7 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: theme.spacing.lg,
     paddingBottom: theme.spacing.xl,
-    gap: theme.spacing.xl,
+    gap: theme.spacing.md,
     backgroundColor: theme.colors.background,
   },
   header: {
@@ -585,7 +536,13 @@ const styles = StyleSheet.create({
   },
   back: {
     alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.xs,
     paddingVertical: theme.spacing.sm,
+  },
+  titleBlock: {
+    gap: theme.spacing.xs,
   },
   trash: {
     width: theme.spacing.xl + theme.spacing.md,
@@ -699,7 +656,6 @@ const styles = StyleSheet.create({
     color: theme.colors.surface,
   },
   preview: {
-    height: 440,
     borderRadius: theme.radius.card,
     overflow: 'hidden',
     alignItems: 'center',
@@ -711,10 +667,6 @@ const styles = StyleSheet.create({
     ...theme.typography.body,
     color: theme.colors.inkSecondary,
   },
-  help: {
-    ...theme.typography.caption,
-    color: theme.colors.inkSecondary,
-  },
   banner: {
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radius.card,
@@ -724,28 +676,6 @@ const styles = StyleSheet.create({
   bannerText: {
     ...theme.typography.bodyStrong,
     color: theme.colors.inkPrimary,
-  },
-  stars: {
-    flexDirection: 'row',
-    gap: theme.spacing.sm,
-    marginTop: theme.spacing.sm,
-  },
-  star: {
-    fontSize: theme.typography.title.fontSize,
-    color: theme.colors.inkSecondary,
-  },
-  starOn: {
-    color: theme.colors.accent,
-  },
-  input: {
-    marginTop: theme.spacing.sm,
-    minHeight: theme.spacing.xl * 3,
-    borderRadius: theme.radius.button,
-    backgroundColor: theme.colors.background,
-    padding: theme.spacing.md,
-    color: theme.colors.inkPrimary,
-    ...theme.typography.body,
-    textAlignVertical: 'top',
   },
   error: {
     ...theme.typography.body,

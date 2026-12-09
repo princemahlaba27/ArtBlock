@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 
 const FLAGS_KEY = '@artblock/flags';
 const LATER_KEY = '@artblock/draw-later';
@@ -153,6 +154,7 @@ export async function markFreeTraceUsed(): Promise<void> {
 const FIRST_TRACE_KEY = 'hasCompletedFirstTrace';
 
 let firstTraceLatched = false;
+let reviewRequestInFlight = false;
 
 export async function hasCompletedFirstTrace(): Promise<boolean> {
   if (firstTraceLatched) return true;
@@ -182,13 +184,16 @@ export async function markTraceCompleted(): Promise<number> {
 
 /** Store review runs once, after the first finished trace. Later saves do not ask again. */
 export async function requestReviewAfterFirstTrace(): Promise<void> {
-  if (await hasCompletedFirstTrace()) return;
-  await markFirstTraceComplete();
+  if (Platform.OS === 'web' || reviewRequestInFlight) return;
+  reviewRequestInFlight = true;
   try {
+    if (await hasCompletedFirstTrace()) return;
     const storeReview = await import('expo-store-review');
+    if (!(await storeReview.isAvailableAsync())) return;
+    await markFirstTraceComplete();
     await storeReview.requestReview();
-  } catch {
-    // Web and simulators have no store sheet. Swallow so the screen does not redbox.
+  } finally {
+    reviewRequestInFlight = false;
   }
 }
 

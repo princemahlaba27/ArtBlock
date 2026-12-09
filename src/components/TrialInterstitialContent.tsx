@@ -45,7 +45,7 @@ export function TrialIncludedBadge() {
 }
 
 export function TrialTimeline({ annualRenewalPrice }: { annualRenewalPrice?: string }) {
-  const renewalPrice = annualRenewalPrice ?? 'the annual price shown before confirmation';
+  const renewalPrice = annualRenewalPrice ?? '$29.99 / year';
   return (
     <View style={styles.timeline}>
       <TimelineStep number="1" title="Today" detail="Free access" />
@@ -108,8 +108,10 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.sm,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
     borderRadius: theme.radius.pill,
-    backgroundColor: theme.colors.accentSoft,
+    backgroundColor: theme.colors.surface,
   },
   badgeText: {
     ...theme.typography.bodyStrong,
@@ -126,8 +128,10 @@ const styles = StyleSheet.create({
   timeline: {
     padding: theme.spacing.md,
     gap: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
     borderRadius: theme.radius.button,
-    backgroundColor: theme.colors.surfaceMuted,
+    backgroundColor: theme.colors.surface,
   },
   timelineRow: {
     flexDirection: 'row',
@@ -172,7 +176,7 @@ const styles = StyleSheet.create({
   },
   primaryText: {
     ...theme.typography.bodyStrong,
-    color: theme.colors.inkPrimary,
+    color: theme.colors.surface,
   },
   skip: {
     alignItems: 'center',

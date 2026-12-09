@@ -19,20 +19,20 @@ import { InstantStudioScreen } from '../screens/InstantStudioScreen';
 import { ScreenTraceScreen } from '../screens/ScreenTraceScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { TrialInterstitialScreen } from '../screens/TrialInterstitialScreen';
-import { colors, fonts } from '../theme/colors';
+import { theme as designTheme } from '../constants/theme';
 import { hasCompletedOnboarding } from '../storage/preferences';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
-const theme = {
+const navigationTheme = {
   ...DefaultTheme,
   colors: {
     ...DefaultTheme.colors,
-    background: colors.canvas,
-    card: colors.canvas,
-    text: colors.ink,
-    border: colors.stroke,
-    primary: colors.brand,
+    background: designTheme.colors.background,
+    card: designTheme.colors.surface,
+    text: designTheme.colors.inkPrimary,
+    border: designTheme.colors.border,
+    primary: designTheme.colors.accent,
   },
 };
 
@@ -87,7 +87,7 @@ export default function RootNavigator() {
     return (
       <View style={styles.boot}>
         <StatusBar style="dark" />
-        <ActivityIndicator color={colors.brand} />
+        <ActivityIndicator color={designTheme.colors.accent} />
       </View>
     );
   }
@@ -95,16 +95,16 @@ export default function RootNavigator() {
   const lightStatus = routeName === 'Trace';
 
   return (
-    <NavigationContainer ref={navigationRef} theme={theme} onReady={syncRoute} onStateChange={syncRoute}>
+    <NavigationContainer ref={navigationRef} theme={navigationTheme} onReady={syncRoute} onStateChange={syncRoute}>
       <StatusBar style={lightStatus ? 'light' : 'dark'} />
       <Stack.Navigator
         initialRouteName={initialRoute}
         screenOptions={{
-          headerStyle: { backgroundColor: colors.canvas },
-          headerTintColor: colors.ink,
-          headerTitleStyle: { fontFamily: fonts.headingBold },
+          headerStyle: { backgroundColor: designTheme.colors.background },
+          headerTintColor: designTheme.colors.inkPrimary,
+          headerTitleStyle: { fontFamily: designTheme.typography.section.fontFamily },
           headerShadowVisible: false,
-          contentStyle: { backgroundColor: colors.canvas },
+          contentStyle: { backgroundColor: designTheme.colors.background },
         }}
       >
         <Stack.Screen
@@ -155,6 +155,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.canvas,
+    backgroundColor: designTheme.colors.background,
   },
 });

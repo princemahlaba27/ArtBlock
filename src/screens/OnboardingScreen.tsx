@@ -1,23 +1,53 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import Slider from '@react-native-community/slider';
+import { Image as ExpoImage } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import { useCallback, useRef, useState } from 'react';
+import {
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { IdeaRoulette } from '../components/IdeaRoulette';
 import { theme } from '../constants/theme';
+import { rouletteThemes } from '../data/roulettePrompts';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Welcome'>;
 
+const LAST_SLIDE = 3;
+const freePromptThemes = rouletteThemes.filter((promptTheme) => !promptTheme.isPro);
+
 export function OnboardingScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
-  const [opacity, setOpacity] = useState(0.65);
+  const { width, height } = useWindowDimensions();
+  const scrollRef = useRef<ScrollView>(null);
+  const [slide, setSlide] = useState(0);
+  const handleSelectionChange = useCallback(() => {}, []);
+  const footerClearance = insets.bottom + theme.spacing.xl * 5;
+  const comparisonImageHeight = Math.min(260, Math.max(168, Math.round(height * 0.29)));
+  const finishedImageHeight = Math.min(300, Math.max(196, Math.round(height * 0.34)));
 
-  const continueToStudioPreview = () => {
+  const onScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    setSlide(Math.min(LAST_SLIDE, Math.max(0, Math.round(event.nativeEvent.contentOffset.x / width))));
+  };
+
+  const advance = () => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    if (slide < LAST_SLIDE) {
+      scrollRef.current?.scrollTo({ x: width * (slide + 1), y: 0, animated: true });
+      setSlide((current) => Math.min(LAST_SLIDE, current + 1));
+      return;
+    }
+
     navigation.navigate('Paywall', {
       title: 'ArtBlock Pro',
       prompts: [],
@@ -26,108 +56,223 @@ export function OnboardingScreen({ navigation }: Props) {
     });
   };
 
+  const visitSlide = (index: number) => {
+    scrollRef.current?.scrollTo({ x: width * index, y: 0, animated: true });
+    setSlide(index);
+  };
+
   return (
-    <View
-      style={[
-        styles.screen,
-        { paddingTop: insets.top + theme.spacing.md, paddingBottom: insets.bottom + theme.spacing.md },
-      ]}
-    >
-      <View style={styles.brandRow}>
-        <Text style={styles.brand}>ArtBlock</Text>
-        <View style={styles.demoLabel}>
-          <View style={styles.liveDot} />
-          <Text style={styles.demoLabelText}>TRY THE LIGHTBOX</Text>
-        </View>
-      </View>
-
-      <View style={styles.intro}>
-        <Text style={styles.eyebrow}>A REAL DRAWING TOOL, RIGHT AWAY</Text>
-        <Text style={styles.heading}>Trace a line. Find your rhythm.</Text>
-        <Text style={styles.subtitle}>
-          This is the Screen Lightbox. Adjust the guide opacity, then lay paper over your phone to trace.
-        </Text>
-      </View>
-
-      <View style={styles.preview}>
-        <View style={styles.previewHeader}>
-          <View style={styles.previewTitleGroup}>
-            <Ionicons
-              name="layers-outline"
-              size={theme.typography.body.fontSize}
-              color={theme.colors.inkSecondary}
-            />
-            <Text style={styles.previewTitle}>BOTANICAL LINE ART</Text>
-          </View>
-          <Text style={styles.previewMode}>DEMO</Text>
-        </View>
-
-        <View style={styles.paper}>
-          <Svg width="100%" height="100%" viewBox="0 0 360 420" preserveAspectRatio="xMidYMid meet">
-            <Path
-              d="M182 385 C176 330 187 284 175 236 C166 199 177 165 176 123"
-              fill="none"
-              stroke={theme.colors.inkPrimary}
-              strokeWidth={3}
-              strokeLinecap="round"
-              opacity={opacity}
-            />
-            <Path
-              d="M177 258 C144 230 117 203 94 166 M178 218 C211 194 236 165 253 129 M176 307 C143 287 120 263 102 232 M179 174 C155 151 143 129 139 99"
-              fill="none"
-              stroke={theme.colors.inkPrimary}
-              strokeWidth={2.5}
-              strokeLinecap="round"
-              opacity={opacity}
-            />
-            <Path
-              d="M143 230 C108 231 88 211 86 180 C117 181 138 197 143 230 Z M211 194 C212 160 231 140 260 136 C258 167 240 187 211 194 Z M142 286 C109 289 88 273 82 245 C113 242 135 258 142 286 Z M157 151 C131 139 120 119 123 94 C148 105 160 124 157 151 Z M198 252 C224 226 250 222 274 237 C254 258 228 264 198 252 Z"
-              fill="none"
-              stroke={theme.colors.inkPrimary}
-              strokeWidth={2}
-              strokeLinejoin="round"
-              opacity={opacity}
-            />
-            <Path
-              d="M88 180 C107 194 123 210 143 230 M260 136 C241 157 228 176 211 194 M82 245 C105 257 125 270 142 286 M123 94 C139 112 149 131 157 151 M274 237 C248 239 223 246 198 252"
-              fill="none"
-              stroke={theme.colors.inkPrimary}
-              strokeWidth={1.5}
-              strokeLinecap="round"
-              opacity={opacity * 0.8}
-            />
-          </Svg>
-        </View>
-
-        <View style={styles.sliderGroup}>
-          <View style={styles.sliderLabels}>
-            <Text style={styles.sliderLabel}>GUIDE OPACITY</Text>
-            <Text style={styles.sliderValue}>{Math.round(opacity * 100)}%</Text>
-          </View>
-          <Slider
-            accessibilityLabel="Guide opacity"
-            accessibilityValue={{ min: 10, max: 100, now: Math.round(opacity * 100) }}
-            minimumValue={0.1}
-            maximumValue={1}
-            step={0.01}
-            value={opacity}
-            onValueChange={setOpacity}
-            minimumTrackTintColor={theme.colors.accent}
-            maximumTrackTintColor={theme.colors.border}
-            thumbTintColor={theme.colors.accent}
+    <View style={styles.screen}>
+      <ScrollView
+        ref={scrollRef}
+        horizontal
+        pagingEnabled
+        bounces={false}
+        showsHorizontalScrollIndicator={false}
+        onMomentumScrollEnd={onScrollEnd}
+        style={styles.pages}
+      >
+        <View style={[styles.page, { width, height }]}>
+          <ExpoImage
+            accessibilityIgnoresInvertColors
+            source={require('../../assets/onboarding/hero-trace.jpg')}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            transition={250}
           />
+          <LinearGradient
+            colors={[theme.colors.transparent, theme.colors.hudDark]}
+            locations={[0, 1]}
+            style={[StyleSheet.absoluteFill, styles.heroFade]}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              styles.heroContent,
+              {
+                paddingTop: insets.top + theme.spacing.xl,
+                paddingBottom: insets.bottom + theme.spacing.xl * 5,
+              },
+            ]}
+          >
+            <Text style={styles.heroBrand}>ArtBlock</Text>
+            <View style={styles.heroCopy}>
+              <Text style={styles.heroEyebrow}>A SMALL IDEA, MADE TANGIBLE</Text>
+              <Text style={styles.heroTitle}>Turn any idea into real paper art</Text>
+              <Text style={styles.heroSubtitle}>
+                Find a reference, lay out your paper, and make something by hand.
+              </Text>
+            </View>
+          </View>
         </View>
-      </View>
 
-      <View style={styles.footer}>
-        <Text style={styles.footerNote}>No camera access needed for this lightbox demo.</Text>
+        <View
+          style={[
+            styles.page,
+            styles.lightPage,
+            {
+              width,
+              height,
+              paddingTop: insets.top + theme.spacing.xl,
+              paddingBottom: footerClearance,
+            },
+          ]}
+        >
+          <View style={styles.slideIntro}>
+            <Text style={styles.eyebrow}>A PROMPT WITH A LITTLE SPARK</Text>
+            <Text style={styles.heading}>Find your next drawing.</Text>
+            <Text style={styles.description}>
+              Spin both drums, or hold one reel while the other changes.
+            </Text>
+          </View>
+          <View style={styles.middleZone}>
+            <View style={styles.roulette}>
+              <IdeaRoulette
+                activeThemes={freePromptThemes}
+                onSelectionChange={handleSelectionChange}
+              />
+            </View>
+            <View style={styles.hintRow}>
+              <Ionicons
+                name="hand-left-outline"
+                size={theme.typography.body.fontSize}
+                color={theme.colors.inkSecondary}
+              />
+              <Text style={styles.hint}>Try a spin. This is the real prompt reel.</Text>
+            </View>
+          </View>
+        </View>
+
+        <View
+          style={[
+            styles.page,
+            styles.lightPage,
+            {
+              width,
+              height,
+              paddingTop: insets.top + theme.spacing.xl,
+              paddingBottom: footerClearance,
+            },
+          ]}
+        >
+          <View style={styles.slideIntro}>
+            <Text style={styles.eyebrow}>TWO WAYS TO TRACE</Text>
+            <Text style={styles.heading}>Set up in about 10 seconds.</Text>
+            <Text style={styles.description}>
+              Choose the setup that suits your table. Both keep your reference close while you draw.
+            </Text>
+          </View>
+          <View style={styles.middleZone}>
+            <View style={styles.comparison}>
+              <View style={styles.comparisonCard}>
+                <ExpoImage
+                  accessibilityIgnoresInvertColors
+                  source={require('../../assets/onboarding/camera-cup-setup.jpg')}
+                  style={[styles.comparisonImage, { height: comparisonImageHeight }]}
+                  contentFit="cover"
+                  transition={250}
+                />
+                <View style={styles.comparisonCopy}>
+                  <Text numberOfLines={1} style={styles.comparisonTitle}>Camera Trace</Text>
+                  <Text numberOfLines={2} style={styles.comparisonDetail}>Rest your phone above the page.</Text>
+                </View>
+              </View>
+              <View style={styles.comparisonCard}>
+                <ExpoImage
+                  accessibilityIgnoresInvertColors
+                  source={require('../../assets/onboarding/lightbox-paper.jpg')}
+                  style={[styles.comparisonImage, { height: comparisonImageHeight }]}
+                  contentFit="cover"
+                  transition={250}
+                />
+                <View style={styles.comparisonCopy}>
+                  <Text numberOfLines={1} style={styles.comparisonTitle}>Screen Lightbox</Text>
+                  <Text numberOfLines={2} style={styles.comparisonDetail}>Lay thin paper over the screen.</Text>
+                </View>
+              </View>
+            </View>
+            <View style={styles.note}>
+              <Ionicons
+                name="checkmark-circle-outline"
+                size={theme.typography.body.fontSize}
+                color={theme.colors.accent}
+              />
+              <Text style={styles.noteText}>No camera access is needed for Screen Lightbox.</Text>
+            </View>
+          </View>
+        </View>
+
+        <View
+          style={[
+            styles.page,
+            styles.lightPage,
+            {
+              width,
+              height,
+              paddingTop: insets.top + theme.spacing.xl,
+              paddingBottom: footerClearance,
+            },
+          ]}
+        >
+          <View style={styles.slideIntro}>
+            <Text style={styles.eyebrow}>MAKE IT YOURS</Text>
+            <Text style={styles.heading}>A finished sketch is only the beginning.</Text>
+            <Text style={styles.description}>
+              Save your drawings, revisit the ideas you love, and build a sketchbook that feels like yours.
+            </Text>
+          </View>
+          <View style={styles.middleZone}>
+            <ExpoImage
+              accessibilityIgnoresInvertColors
+              source={require('../../assets/onboarding/finished-sketchbook.jpg')}
+              style={[styles.finishedImage, { height: finishedImageHeight }]}
+              contentFit="cover"
+              transition={250}
+            />
+            <View style={styles.finalNote}>
+              <Ionicons
+                name="book-outline"
+                size={theme.typography.section.fontSize}
+                color={theme.colors.accent}
+              />
+              <Text style={styles.finalNoteText}>Your first two traces are on us.</Text>
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+
+      <View
+        style={[
+          styles.footer,
+          {
+            paddingBottom: insets.bottom + theme.spacing.lg,
+            backgroundColor: slide === 0 ? theme.colors.transparent : theme.colors.background,
+          },
+        ]}
+      >
+        <View style={styles.pagination} accessibilityLabel={`Onboarding step ${slide + 1} of 4`}>
+          {[0, 1, 2, 3].map((index) => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Go to onboarding screen ${index + 1}`}
+              key={index}
+              onPress={() => visitSlide(index)}
+              style={[
+                styles.dot,
+                index === slide && styles.dotActive,
+                slide === 0 && styles.heroDot,
+                slide === 0 && index === slide && styles.heroDotActive,
+              ]}
+            />
+          ))}
+        </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Continue"
-          onPress={continueToStudioPreview}
+          accessibilityLabel={slide === LAST_SLIDE ? 'See Pro plans' : 'Continue'}
+          onPress={advance}
           style={({ pressed }) => [styles.primary, pressed && styles.primaryPressed]}
         >
-          <Text style={styles.primaryText}>Continue</Text>
+          <Text style={styles.primaryText}>{slide === LAST_SLIDE ? 'See Pro plans' : 'Continue'}</Text>
           <Ionicons
             name="arrow-forward"
             size={theme.typography.body.fontSize}
@@ -142,118 +287,173 @@ export function OnboardingScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    gap: theme.spacing.md,
-    paddingHorizontal: theme.spacing.lg,
     backgroundColor: theme.colors.background,
   },
-  brandRow: {
-    minHeight: theme.spacing.xl + theme.spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
+  pages: {
+    flex: 1,
+  },
+  page: {
+    flex: 1,
+    overflow: 'hidden',
+  },
+  lightPage: {
+    paddingHorizontal: theme.spacing.lg,
+    gap: theme.spacing.md,
+    justifyContent: 'flex-start',
+    backgroundColor: theme.colors.background,
+  },
+  slideIntro: {
+    gap: theme.spacing.xs,
+  },
+  middleZone: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: theme.spacing.md,
+  },
+  heroFade: {
+    top: '35%',
+  },
+  heroContent: {
+    paddingHorizontal: theme.spacing.xl,
     justifyContent: 'space-between',
   },
-  brand: {
+  heroBrand: {
     ...theme.typography.section,
-    color: theme.colors.inkPrimary,
+    color: theme.colors.surface,
   },
-  demoLabel: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.xs,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: theme.spacing.xs,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.colors.surface,
+  heroCopy: {
+    gap: theme.spacing.sm,
   },
-  liveDot: {
-    width: theme.spacing.xs,
-    height: theme.spacing.xs,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.colors.success,
-  },
-  demoLabelText: {
+  heroEyebrow: {
     ...theme.typography.caption,
-    color: theme.colors.inkSecondary,
+    color: theme.colors.surfaceMuted,
   },
-  intro: {
-    gap: theme.spacing.xs,
+  heroTitle: {
+    ...theme.typography.display,
+    color: theme.colors.surface,
+  },
+  heroSubtitle: {
+    ...theme.typography.body,
+    color: theme.colors.surfaceMuted,
   },
   eyebrow: {
     ...theme.typography.caption,
     color: theme.colors.accent,
   },
   heading: {
-    ...theme.typography.display,
+    ...theme.typography.title,
     color: theme.colors.inkPrimary,
   },
-  subtitle: {
+  description: {
     ...theme.typography.body,
     color: theme.colors.inkSecondary,
   },
-  preview: {
-    flex: 1,
-    minHeight: theme.spacing.xl * 12,
+  roulette: {
+    justifyContent: 'center',
+  },
+  hintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: theme.spacing.sm,
-    padding: theme.spacing.md,
+  },
+  hint: {
+    ...theme.typography.caption,
+    color: theme.colors.inkSecondary,
+    textTransform: 'none',
+  },
+  comparison: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: theme.spacing.sm,
+  },
+  comparisonCard: {
+    flex: 1,
+    overflow: 'hidden',
     borderWidth: 1,
     borderColor: theme.colors.border,
     borderRadius: theme.radius.card,
     backgroundColor: theme.colors.surface,
   },
-  previewHeader: {
-    minHeight: theme.spacing.xl + theme.spacing.xs,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  comparisonImage: {
+    width: '100%',
   },
-  previewTitleGroup: {
+  comparisonCopy: {
+    minHeight: theme.spacing.xl * 3,
+    padding: theme.spacing.sm,
+    gap: theme.spacing.xs,
+  },
+  comparisonTitle: {
+    ...theme.typography.bodyStrong,
+    color: theme.colors.inkPrimary,
+  },
+  comparisonDetail: {
+    ...theme.typography.caption,
+    color: theme.colors.inkSecondary,
+    textTransform: 'none',
+  },
+  note: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,
+    padding: theme.spacing.md,
+    borderRadius: theme.radius.button,
+    backgroundColor: theme.colors.surface,
   },
-  previewTitle: {
-    ...theme.typography.caption,
-    color: theme.colors.inkPrimary,
-  },
-  previewMode: {
+  noteText: {
+    flex: 1,
     ...theme.typography.caption,
     color: theme.colors.inkSecondary,
+    textTransform: 'none',
   },
-  paper: {
-    flex: 1,
-    minHeight: theme.spacing.xl * 8,
-    overflow: 'hidden',
+  finishedImage: {
+    width: '100%',
+    borderRadius: theme.radius.card,
+    backgroundColor: theme.colors.surfaceMuted,
+  },
+  finalNote: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: theme.spacing.sm,
+    gap: theme.spacing.md,
+    padding: theme.spacing.md,
     borderWidth: 1,
     borderColor: theme.colors.border,
     borderRadius: theme.radius.button,
-    backgroundColor: theme.colors.background,
+    backgroundColor: theme.colors.surface,
   },
-  sliderGroup: {
-    gap: theme.spacing.xs,
-  },
-  sliderLabels: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  sliderLabel: {
-    ...theme.typography.caption,
-    color: theme.colors.inkSecondary,
-  },
-  sliderValue: {
+  finalNoteText: {
     ...theme.typography.bodyStrong,
     color: theme.colors.inkPrimary,
   },
   footer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: theme.spacing.lg,
+    paddingTop: theme.spacing.sm,
+    gap: theme.spacing.md,
+  },
+  pagination: {
+    flexDirection: 'row',
+    alignSelf: 'center',
+    alignItems: 'center',
     gap: theme.spacing.sm,
   },
-  footerNote: {
-    ...theme.typography.caption,
-    color: theme.colors.inkSecondary,
-    textAlign: 'center',
+  dot: {
+    width: theme.spacing.sm,
+    height: theme.spacing.sm,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.border,
+  },
+  dotActive: {
+    width: theme.spacing.xl,
+    backgroundColor: theme.colors.accent,
+  },
+  heroDot: {
+    backgroundColor: theme.colors.surfaceMuted,
+  },
+  heroDotActive: {
+    backgroundColor: theme.colors.surface,
   },
   primary: {
     minHeight: theme.spacing.xl * 2 + theme.spacing.xs / 2,
