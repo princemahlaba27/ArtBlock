@@ -23,6 +23,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { hasProEntitlement } from '../billing/products';
 import { IdeaRoulette } from '../components/IdeaRoulette';
 import { ThemeFilterSheet } from '../components/ThemeFilterSheet';
 import { theme } from '../constants/theme';
@@ -425,7 +426,7 @@ export function InstantStudioScreen({ navigation }: Props) {
         const configured = await purchases.default.isConfigured();
         if (!configured || cancelled) return;
         const info = await purchases.default.getCustomerInfo();
-        if (cancelled || !info.entitlements.active.pro) return;
+        if (cancelled || !hasProEntitlement(info)) return;
         await grantPremium();
         if (!cancelled) setIsPremium(true);
       } catch {
@@ -534,7 +535,7 @@ export function InstantStudioScreen({ navigation }: Props) {
         const configured = await purchases.default.isConfigured();
         if (!configured) throw new Error('Purchases is not configured');
         const info = await purchases.default.getCustomerInfo();
-        if (info.entitlements.active.pro) {
+        if (hasProEntitlement(info)) {
           await grantPremium();
           setIsPremium(true);
           premium = true;
@@ -808,14 +809,29 @@ export function InstantStudioScreen({ navigation }: Props) {
                 style={styles.art}
                 resizeMode="contain"
               />
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel="Remove reference image"
-                onPress={clearImage}
-                style={styles.removeReference}
-              >
-                <Text style={styles.removeReferenceText}>Remove reference</Text>
-              </TouchableOpacity>
+              <View style={styles.referencePreviewActions}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Trace imported photo"
+                  onPress={() => openTrace(imageUri)}
+                  style={styles.traceReference}
+                >
+                  <Ionicons
+                    name="pencil-outline"
+                    size={theme.typography.caption.fontSize}
+                    color={theme.colors.surface}
+                  />
+                  <Text style={styles.traceReferenceText}>Trace Photo</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove reference image"
+                  onPress={clearImage}
+                  style={styles.removeReference}
+                >
+                  <Text style={styles.removeReferenceText}>Remove reference</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           ) : null}
 
@@ -863,6 +879,11 @@ export function InstantStudioScreen({ navigation }: Props) {
         onRequestClose={() => setGuideVisible(false)}
       >
         <View style={styles.guideBackdrop}>
+          <Pressable
+            accessibilityLabel="Close guide"
+            onPress={() => setGuideVisible(false)}
+            style={StyleSheet.absoluteFill}
+          />
           <View style={styles.guideCard}>
             <Text style={styles.guideTitle}>How it works</Text>
             <View style={styles.guideSteps}>
@@ -1190,8 +1211,30 @@ const styles = StyleSheet.create({
     height: theme.spacing.xl * 14,
     minHeight: theme.spacing.xl * 8,
   },
+  referencePreviewActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: theme.spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+  },
+  traceReference: {
+    minHeight: theme.spacing.xl + theme.spacing.sm,
+    paddingHorizontal: theme.spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.xs,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.accent,
+  },
+  traceReferenceText: {
+    ...theme.typography.caption,
+    color: theme.colors.surface,
+  },
   removeReference: {
-    alignSelf: 'flex-end',
+    minHeight: theme.spacing.xl + theme.spacing.sm,
+    justifyContent: 'center',
     paddingVertical: theme.spacing.xs,
     paddingHorizontal: theme.spacing.sm,
   },

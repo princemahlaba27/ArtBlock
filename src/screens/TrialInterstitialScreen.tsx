@@ -24,7 +24,8 @@ export function TrialInterstitialScreen({ navigation, route }: Props) {
         return;
       }
       const purchases = await import('react-native-purchases');
-      if (!purchases.default.isConfigured()) return;
+      const configured = await purchases.default.isConfigured();
+      if (!configured) return;
       const offerings = await purchases.default.getOfferings();
       const annual = offerings.current?.availablePackages.find(
         (item) => item.product.identifier === PROD_ID_ANNUAL,
@@ -65,7 +66,17 @@ export function TrialInterstitialScreen({ navigation, route }: Props) {
     >
       <TrialInterstitialContent
         onContinue={continueToPaywall}
-        onSkip={route.params.hard ? undefined : () => navigation.goBack()}
+        onSkip={
+          route.params.hard
+            ? undefined
+            : () => {
+                if (navigation.canGoBack()) {
+                  navigation.goBack();
+                  return;
+                }
+                navigation.replace('Studio');
+              }
+        }
         annualRenewalPrice={annualRenewalPrice}
       />
     </View>

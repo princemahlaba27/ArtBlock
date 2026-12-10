@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react';
 import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { hasProEntitlement } from '../billing/products';
 import { PRIVACY_URL, TERMS_URL } from '../constants/Legal';
 import { theme } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
@@ -52,7 +53,11 @@ export function SettingsScreen({ navigation }: Props) {
             return;
           }
           const customerInfo = await purchases.default.getCustomerInfo();
-          if (active) setPremium(Boolean(customerInfo.entitlements.active.pro));
+          const entitled = hasProEntitlement(customerInfo);
+          if (entitled) {
+            await grantPremium();
+          }
+          if (active) setPremium(entitled);
         } catch (cause: unknown) {
           console.warn('Subscription status could not be refreshed.', cause);
           if (active) {
@@ -101,7 +106,7 @@ export function SettingsScreen({ navigation }: Props) {
         return;
       }
       const info = await purchases.default.restorePurchases();
-      if (Object.keys(info.entitlements.active).length > 0) {
+      if (hasProEntitlement(info)) {
         await grantPremium();
         setPremium(true);
         setNotice('Your Pro access has been restored.');

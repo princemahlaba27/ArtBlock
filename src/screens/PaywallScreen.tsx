@@ -16,6 +16,7 @@ import {
   PROD_ID_ANNUAL,
   PROD_ID_LIFETIME,
   PROD_ID_WEEKLY,
+  hasProEntitlement,
 } from '../billing/products';
 import { PRIVACY_URL, TERMS_URL } from '../constants/Legal';
 import { PermissionPrimer } from '../components/PermissionPrimer';
@@ -203,13 +204,16 @@ export function PaywallScreen({ navigation, route }: Props) {
         setNotice('Your setup could not be saved. Please try again.');
         return;
       }
+      allowLeave.current = true;
       navigation.reset({ index: 0, routes: [{ name: 'Studio' }] });
       return;
     }
     if (route.params.mode === 'single' && !route.params.imageUri) {
-      navigation.replace('Studio');
+      allowLeave.current = true;
+      navigation.reset({ index: 0, routes: [{ name: 'Studio' }] });
       return;
     }
+    allowLeave.current = true;
     navigation.replace('Trace', route.params);
   };
 
@@ -244,7 +248,7 @@ export function PaywallScreen({ navigation, route }: Props) {
         return;
       }
       const result = await Purchases.purchasePackage(selected);
-      if (!result.customerInfo.entitlements.active.pro) {
+      if (!hasProEntitlement(result.customerInfo)) {
         Alert.alert('Purchase Error', 'ArtBlock Pro is not active on this purchase.');
         return;
       }
@@ -284,7 +288,12 @@ export function PaywallScreen({ navigation, route }: Props) {
         setNotice('Store plans are currently unavailable. Please check your connection and try again.');
         return;
       }
-      await purchases.default.purchasePackage(lifetimePackage);
+      const result = await purchases.default.purchasePackage(lifetimePackage);
+      if (!hasProEntitlement(result.customerInfo)) {
+        setOfferModal(false);
+        Alert.alert('Purchase Error', 'ArtBlock Pro is not active on this purchase.');
+        return;
+      }
       await grantPremium();
       setPremium(true);
       setOfferModal(false);
@@ -318,7 +327,7 @@ export function PaywallScreen({ navigation, route }: Props) {
         return;
       }
       const info = await purchases.default.restorePurchases();
-      if (!info.entitlements.active.pro) {
+      if (!hasProEntitlement(info)) {
         setNotice('No active purchases were found.');
         return;
       }
@@ -351,9 +360,13 @@ export function PaywallScreen({ navigation, route }: Props) {
       })();
       return;
     }
-    if (tracesCompleted < 2) {
+    if (!route.params.hard || tracesCompleted < 2) {
       allowLeave.current = true;
-      navigation.goBack();
+      if (navigation.canGoBack()) {
+        navigation.goBack();
+        return;
+      }
+      navigation.reset({ index: 0, routes: [{ name: 'Studio' }] });
     }
   };
 
@@ -644,7 +657,10 @@ export function PaywallScreen({ navigation, route }: Props) {
         body="ArtBlock uses your camera to project this line art directly onto your paper. Rest the phone on a glass so your hands can draw underneath."
         confirmLabel="Continue"
         onConfirm={() => void confirmCamera()}
-        onDismiss={() => setCameraPrimer(false)}
+        onDismiss={() => {
+          setCameraPrimer(false);
+          void continueAfterPay();
+        }}
       />
       </ScrollView>
       <Modal
@@ -652,7 +668,7 @@ export function PaywallScreen({ navigation, route }: Props) {
         transparent
         animationType="fade"
         onRequestClose={() => {
-          if (!route.params.hard) return;
+          if (route.params.hard) return;
           setOfferModal(false);
         }}
       >
