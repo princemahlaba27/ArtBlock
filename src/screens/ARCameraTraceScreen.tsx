@@ -25,7 +25,7 @@ import Slider from '@react-native-community/slider';
 import { type LineMode } from '../data/rouletteData';
 import { theme } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
-import { toLineArt } from '../runtime/lineArt';
+import { toLineArt, toPhotoOverlay } from '../runtime/lineArt';
 import { isPreviewDevice } from '../runtime/previewDevice';
 import { listSketches } from '../storage/sketchbook';
 import { markFreeTraceUsed, markTraceCompleted } from '../storage/preferences';
@@ -87,6 +87,7 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
   const [opacity, setOpacity] = useState(0.45);
   const [lineMode, setLineMode] = useState<LineMode>('normal');
   const [lineArt, setLineArt] = useState<Record<string, string>>({});
+  const [photoOverlay, setPhotoOverlay] = useState<Record<string, string>>({});
   const [capturing, setCapturing] = useState(false);
   const [recordRequested, setRecordRequested] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -111,9 +112,6 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
     useCallback(() => {
       setCapturing(false);
       if (isPreviewDevice()) setCameraReady(true);
-      return () => {
-        if (!isPreviewDevice()) setCameraReady(false);
-      };
     }, []),
   );
 
@@ -128,6 +126,14 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
     void markFreeTraceUsed();
   }, [showingHud]);
 
+  useEffect(() => {
+    if (!showingHud || !isFocused || cameraReady || isSimulator || error) return;
+    const fallbackTimer = setTimeout(() => {
+      setCameraReady(true);
+    }, 1000);
+    return () => clearTimeout(fallbackTimer);
+  }, [cameraFacing, cameraMode, cameraReady, error, isFocused, isSimulator, showingHud]);
+
   const referenceUris = useMemo(() => {
     const slots = (route.params.slots ?? []).filter((uri): uri is string => Boolean(uri));
     const all = route.params.imageUri ? [route.params.imageUri, ...slots] : slots;
@@ -138,15 +144,26 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
     if (referenceUris.length === 0) return;
     let cancelled = false;
     void (async () => {
-      const entries = await Promise.all(
-        referenceUris.flatMap((uri) =>
-          [INK_EDGE, NEON_EDGE].map(async (edge) => {
-            const art = await toLineArt(uri, edge);
-            return [`${edge}|${uri}`, art] as const;
+      const [lineEntries, photoEntries] = await Promise.all([
+        Promise.all(
+          referenceUris.flatMap((uri) =>
+            [INK_EDGE, NEON_EDGE].map(async (edge) => {
+              const art = await toLineArt(uri, edge);
+              return [`${edge}|${uri}`, art] as const;
+            }),
+          ),
+        ),
+        Promise.all(
+          referenceUris.map(async (uri) => {
+            const overlay = await toPhotoOverlay(uri);
+            return [uri, overlay] as const;
           }),
         ),
-      );
-      if (!cancelled) setLineArt(Object.fromEntries(entries));
+      ]);
+      if (!cancelled) {
+        setLineArt(Object.fromEntries(lineEntries));
+        setPhotoOverlay(Object.fromEntries(photoEntries));
+      }
     })();
     return () => {
       cancelled = true;
@@ -181,7 +198,6 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
         recordingRef.current = false;
         setRecording(false);
         setRecordRequested(false);
-        setCameraReady(false);
         setCameraMode('picture');
       });
 
@@ -391,7 +407,7 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
   };
 
   const overlayUri = (uri: string): string | null => {
-    if (lineMode === 'normal') return uri;
+    if (lineMode === 'normal') return photoOverlay[uri] ?? uri;
     const edge = lineMode === 'neon' ? NEON_EDGE : INK_EDGE;
     const cached = lineArt[`${edge}|${uri}`];
     if (!cached || cached === uri) return null;
@@ -550,28 +566,36 @@ export function ARCameraTraceScreen({ navigation, route }: Props) {
             style={styles.gestureLayer}
             collapsable={false}
           >
-            <Animated.View pointerEvents="none" style={[styles.stencil, stencilStyle, { opacity }]}>
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.stencil,
+                lineMode === 'normal' && styles.photoBlend,
+                stencilStyle,
+                { opacity },
+              ]}
+            >
               {route.params.mode === 'single' && route.params.imageUri ? (
                 overlayUri(route.params.imageUri) ? (
                   <Image
                     source={{ uri: overlayUri(route.params.imageUri) ?? '' }}
-                    style={{ width: stencilWidth, height: stencilHeight, backgroundColor: 'transparent' }}
+                    style={{ width: stencilWidth, height: stencilHeight, backgroundColor: theme.colors.transparent }}
                     resizeMode="contain"
                   />
                 ) : (
-                  <View style={{ width: stencilWidth, height: stencilHeight }} />
+                  <View style={{ width: stencilWidth, height: stencilHeight, backgroundColor: theme.colors.transparent }} />
                 )
               ) : route.params.slots?.some(Boolean) || route.params.imageUri ? (
-                <View style={{ width: stencilWidth, height: stencilHeight, flexDirection: 'row', flexWrap: 'wrap' }}>
+                <View style={{ width: stencilWidth, height: stencilHeight, flexDirection: 'row', flexWrap: 'wrap', backgroundColor: theme.colors.transparent }}>
                   {(route.params.slots?.length ? route.params.slots : [route.params.imageUri ?? null]).map(
                     (uri, index) => {
                       const resolved = uri ? overlayUri(uri) : null;
                       return (
-                        <View key={`${uri ?? 'empty'}-${index}`} style={{ width: '50%', height: '50%', padding: 6 }}>
+                        <View key={`${uri ?? 'empty'}-${index}`} style={{ width: '50%', height: '50%', padding: 6, backgroundColor: theme.colors.transparent }}>
                           {resolved ? (
                             <Image
                               source={{ uri: resolved }}
-                              style={{ width: '100%', height: '100%', backgroundColor: 'transparent' }}
+                              style={{ width: '100%', height: '100%', backgroundColor: theme.colors.transparent }}
                               resizeMode="contain"
                             />
                           ) : null}
@@ -881,6 +905,11 @@ const styles = StyleSheet.create({
   stencil: {
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: theme.colors.transparent,
+  },
+  photoBlend: {
+    mixBlendMode: 'multiply',
+    backgroundColor: theme.colors.transparent,
   },
   topBar: {
     position: 'absolute',

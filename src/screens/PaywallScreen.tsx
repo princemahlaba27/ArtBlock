@@ -84,6 +84,44 @@ function purchaseErrorMessage(error: unknown, fallback = 'The purchase could not
   return fallback;
 }
 
+function formatWeeklyBreakdown(annualPackage: PurchasesPackage | null): string {
+  if (!annualPackage) return '$0.58/wk';
+  const { price, pricePerWeek, pricePerWeekString, priceString, currencyCode } = annualPackage.product;
+  const weeklyValue =
+    typeof pricePerWeek === 'number' && Number.isFinite(pricePerWeek) && pricePerWeek > 0
+      ? pricePerWeek
+      : Number.isFinite(price) && price > 0
+        ? price / 52
+        : null;
+
+  const trimmedPriceString = priceString.trim();
+  const usesComma = /,\d{1,2}(?:\s*[^\d.,\s]+)?$/.test(trimmedPriceString);
+
+  if (weeklyValue !== null) {
+    const formattedNumber = usesComma
+      ? weeklyValue.toFixed(2).replace('.', ',')
+      : weeklyValue.toFixed(2);
+    const match = trimmedPriceString.match(/^([^\d-]*)\d[\d\s.,]*([^\d]*)$/);
+    const prefix = (match?.[1] ?? '').trim();
+    const suffix = (match?.[2] ?? '').trim();
+    if (prefix) {
+      return `${prefix}${formattedNumber}${suffix ? ` ${suffix}` : ''}/wk`;
+    }
+    if (suffix) {
+      return `${formattedNumber} ${suffix}/wk`;
+    }
+    return `${currencyCode} ${formattedNumber}/wk`;
+  }
+
+  if (pricePerWeekString) {
+    const cleaned = pricePerWeekString.replace(/\s+/g, '');
+    const normalized = usesComma ? cleaned : cleaned.replace(/,(\d{2})$/, '.$1');
+    return `${normalized}/wk`;
+  }
+
+  return '$0.58/wk';
+}
+
 export function PaywallScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const posthog = usePostHog();
@@ -337,12 +375,11 @@ export function PaywallScreen({ navigation, route }: Props) {
 
   const annualPrice = annualPackage
     ? `${annualPackage.product.priceString} / year`
-    : '$29.99 / year';
+    : '$29.99/yr';
   const weeklyPrice = weeklyPackage
     ? `${weeklyPackage.product.priceString} / week`
-    : '$6.99 / week';
-  const annualWeeklyPrice =
-    annualPackage?.product.pricePerWeekString ?? '$0.58 / week';
+    : '$6.99/wk';
+  const annualWeeklyPrice = formatWeeklyBreakdown(annualPackage);
   const annualSavings =
     annualPackage && weeklyPackage && weeklyPackage.product.price > 0
       ? Math.max(
@@ -512,9 +549,9 @@ export function PaywallScreen({ navigation, route }: Props) {
             <Text style={styles.savingsText}>Save {annualSavings}%</Text>
           </View>
         </View>
-        <Text style={styles.eligibilityNote}>3-day trial available to eligible accounts.</Text>
+        <Text style={styles.eligibilityNote}>3-day free trial available to eligible accounts.</Text>
         <Text style={styles.renewalDisclosure}>
-          Includes 3-day free trial, then auto-renews annually. Cancel anytime.
+          Includes 3-day free trial, then auto-renews at {annualPrice}. Cancel anytime.
         </Text>
         <TrialTimeline
           annualRenewalPrice={annualPrice}
@@ -536,7 +573,7 @@ export function PaywallScreen({ navigation, route }: Props) {
           </View>
         </View>
         <Text style={styles.price} numberOfLines={1} adjustsFontSizeToFit>{weeklyPrice}</Text>
-        <Text style={styles.cardMeta}>Billed immediately. No free trial.</Text>
+        <Text style={styles.cardMeta}>Billed immediately. No free trial. Cancel anytime.</Text>
       </Pressable>
 
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
@@ -679,16 +716,17 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: theme.spacing.sm,
+    gap: theme.spacing.md,
   },
   legalAction: {
-    minHeight: theme.spacing.xl + theme.spacing.sm,
+    minHeight: theme.spacing.xl + theme.spacing.md,
     justifyContent: 'center',
     paddingHorizontal: theme.spacing.xs,
   },
   legalText: {
     ...theme.typography.caption,
-    color: theme.colors.inkSecondary,
+    lineHeight: theme.spacing.md,
+    color: theme.colors.inkPrimary,
     textDecorationLine: 'underline',
   },
   close: {
@@ -843,7 +881,7 @@ const styles = StyleSheet.create({
   },
   paywallHero: {
     width: '100%',
-    height: theme.spacing.xl * 7,
+    height: theme.spacing.xl * 5 + theme.spacing.md,
     borderRadius: theme.radius.card,
     backgroundColor: theme.colors.surfaceMuted,
   },
@@ -853,6 +891,7 @@ const styles = StyleSheet.create({
   },
   priceAnchor: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: theme.spacing.sm,
   },
@@ -876,11 +915,13 @@ const styles = StyleSheet.create({
   },
   renewalDisclosure: {
     ...theme.typography.caption,
-    color: theme.colors.inkSecondary,
+    lineHeight: theme.spacing.md + 2,
+    color: theme.colors.inkPrimary,
     textTransform: 'none',
   },
   eligibilityNote: {
     ...theme.typography.caption,
+    lineHeight: theme.spacing.md + 2,
     color: theme.colors.inkSecondary,
     textTransform: 'none',
   },

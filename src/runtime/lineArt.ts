@@ -10,6 +10,7 @@ import {
   isNeonEdge,
   paintEdges,
   toGray,
+  type RgbaImage,
 } from './raster';
 
 const MAX_EDGE = 420;
@@ -23,6 +24,7 @@ type Prepared = {
 };
 
 const prepared = new Map<string, Promise<Prepared>>();
+const preparedRgba = new Map<string, Promise<RgbaImage>>();
 
 /**
  * Photo mode is the original image. Ink is dark #111118 edges on a transparent
@@ -45,11 +47,40 @@ export async function toLineArt(uri: string, edge: string = INK): Promise<string
   }
 }
 
+/**
+ * Keys out white paper background from Photo mode templates into a transparent
+ * PNG so line art and shading float directly over the live camera feed without
+ * a bright rectangular box.
+ */
+export async function toPhotoOverlay(uri: string): Promise<string> {
+  try {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      return await webPhotoOverlay(uri);
+    }
+    const source = await prepareNativeRgba(uri);
+    const rgba = stripPaperBackground(source.data);
+    return `data:image/png;base64,${bytesToBase64(encodePng(rgba, source.width, source.height))}`;
+  } catch {
+    return uri;
+  }
+}
+
+async function prepareNativeRgba(uri: string): Promise<RgbaImage> {
+  const existing = preparedRgba.get(uri);
+  if (existing) return existing;
+  const job = (async () => downscale(await decodeRaster(await readImageBytes(uri)), MAX_EDGE))();
+  preparedRgba.set(uri, job);
+  job.catch(() => {
+    if (preparedRgba.get(uri) === job) preparedRgba.delete(uri);
+  });
+  return job;
+}
+
 async function prepareNative(uri: string): Promise<Prepared> {
   const existing = prepared.get(uri);
   if (existing) return existing;
   const job = (async () => {
-    const image = downscale(await decodeRaster(await readImageBytes(uri)), MAX_EDGE);
+    const image = await prepareNativeRgba(uri);
     return { gray: toGray(image.data, image.width, image.height), width: image.width, height: image.height };
   })();
   prepared.set(uri, job);
@@ -57,6 +88,35 @@ async function prepareNative(uri: string): Promise<Prepared> {
     if (prepared.get(uri) === job) prepared.delete(uri);
   });
   return job;
+}
+
+function stripPaperBackground(data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(data.length);
+  for (let index = 0; index < data.length; index += 4) {
+    const r = data[index];
+    const g = data[index + 1];
+    const b = data[index + 2];
+    const a = data[index + 3];
+    const minChannel = Math.min(r, g, b);
+    if (a === 0 || minChannel >= 246) {
+      out[index + 3] = 0;
+      continue;
+    }
+    if (minChannel <= 205) {
+      out[index] = r;
+      out[index + 1] = g;
+      out[index + 2] = b;
+      out[index + 3] = a;
+      continue;
+    }
+    const alphaNorm = (246 - minChannel) / 41;
+    const whiteMatte = 255 * (1 - alphaNorm);
+    out[index] = Math.min(255, Math.max(0, Math.round((r - whiteMatte) / alphaNorm)));
+    out[index + 1] = Math.min(255, Math.max(0, Math.round((g - whiteMatte) / alphaNorm)));
+    out[index + 2] = Math.min(255, Math.max(0, Math.round((b - whiteMatte) / alphaNorm)));
+    out[index + 3] = Math.min(255, Math.max(0, Math.round(a * alphaNorm)));
+  }
+  return out;
 }
 
 async function readImageBytes(uri: string): Promise<Uint8Array> {
@@ -147,6 +207,25 @@ async function webLineArt(uri: string, rgb: [number, number, number], neon: bool
   const edges = paintEdges(toGray(new Uint8Array(source.data), width, height), width, height, rgb, neon);
   const output = context.createImageData(width, height);
   output.data.set(edges);
+  context.putImageData(output, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
+async function webPhotoOverlay(uri: string): Promise<string> {
+  const image = await loadImage(uri);
+  const scale = Math.min(1, MAX_EDGE / Math.max(image.width, image.height, 1));
+  const width = Math.max(2, Math.round(image.width * scale));
+  const height = Math.max(2, Math.round(image.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return uri;
+  context.drawImage(image, 0, 0, width, height);
+  const source = context.getImageData(0, 0, width, height);
+  const stripped = stripPaperBackground(new Uint8Array(source.data));
+  const output = context.createImageData(width, height);
+  output.data.set(stripped);
   context.putImageData(output, 0, 0);
   return canvas.toDataURL('image/png');
 }

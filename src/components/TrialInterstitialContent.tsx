@@ -45,7 +45,7 @@ export function TrialIncludedBadge() {
 }
 
 export function TrialTimeline({ annualRenewalPrice }: { annualRenewalPrice?: string }) {
-  const renewalPrice = annualRenewalPrice ?? '$29.99 / year';
+  const renewalPrice = annualRenewalPrice ?? '$29.99/yr';
   return (
     <View style={styles.timeline}>
       <TimelineStep number="1" title="Today" detail="Free access" />
@@ -83,7 +83,11 @@ function TimelineStep({
       <View style={styles.stepCopy}>
         <Text style={styles.stepTitle}>{title}</Text>
         <Text style={styles.stepDetail}>{detail}</Text>
-        {price ? <Text style={styles.stepPrice}>{price}</Text> : null}
+        {price ? (
+          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.stepPrice}>
+            {price}
+          </Text>
+        ) : null}
       </View>
     </View>
   );
@@ -119,6 +123,7 @@ const styles = StyleSheet.create({
   },
   info: {
     ...theme.typography.body,
+    lineHeight: theme.spacing.lg + theme.spacing.xs / 2,
     color: theme.colors.inkSecondary,
   },
   heading: {
@@ -143,6 +148,8 @@ const styles = StyleSheet.create({
     height: theme.spacing.xl,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: theme.colors.border,
     borderRadius: theme.radius.pill,
     backgroundColor: theme.colors.surfaceMuted,
   },
